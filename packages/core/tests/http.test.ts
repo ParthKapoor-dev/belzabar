@@ -1,6 +1,6 @@
 // core/http: transport (timeout, DNS eviction), apiFetch (single-flight login,
 // 401 retry incl. FormData, headers), error mapping, redaction.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, statSync } from "fs";
 import { apiFetch } from "../src/http/api";
 import { login, isTokenExpired, jwtExpiry } from "../src/http/auth";
@@ -269,6 +269,42 @@ describe("transport", () => {
       ),
     );
     expect(peak).toBe(2);
+  });
+
+  test("a read answered 502/503/504 is re-sent once, with a notice; the second answer is returned", async () => {
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const status of [502, 503, 504]) {
+        ff?.restore();
+        ff = fakeFetch([
+          { method: "GET", url: "https://gw.test/x", once: true, response: respond({ status, text: "gateway" }) },
+          { method: "GET", url: "https://gw.test/x", response: { ok: 1 } },
+        ]).install();
+        const res = await httpRequest("https://gw.test/x");
+        expect(res.status).toBe(200);
+        expect(ff.requests).toHaveLength(2);
+      }
+      expect(err.mock.calls.map((c) => String(c[0])).join("")).toContain("GET https://gw.test/x answered 504; retrying once");
+      // still failing: one retry only, the gateway answer comes back
+      ff!.restore();
+      ff = fakeFetch([{ method: "HEAD", url: "https://gw.test/x", response: respond({ status: 503 }) }]).install();
+      expect((await httpRequest("https://gw.test/x", { method: "HEAD" })).status).toBe(503);
+      expect(ff.requests).toHaveLength(2);
+    } finally {
+      err.mockRestore();
+    }
+  });
+
+  test("writes and other statuses are never re-sent", async () => {
+    ff = fakeFetch([
+      { method: "POST", url: "https://gw.test/w", response: respond({ status: 502 }) },
+      { method: "GET", url: "https://gw.test/e", response: respond({ status: 500 }) },
+    ]).install();
+    for (const m of ["POST", "PUT", "DELETE", "PATCH"]) ff.add([{ method: m, url: "https://gw.test/w", response: respond({ status: 503 }) }]);
+    expect((await httpRequest("https://gw.test/w", { method: "POST", body: "{}" })).status).toBe(502);
+    for (const m of ["PUT", "DELETE", "PATCH"]) expect((await httpRequest("https://gw.test/w", { method: m, body: "{}" })).status).toBe(503);
+    expect((await httpRequest("https://gw.test/e")).status).toBe(500);
+    expect(ff.requests).toHaveLength(5);
   });
 });
 

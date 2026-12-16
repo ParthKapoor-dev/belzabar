@@ -45,17 +45,15 @@ describe("fetchExecutableCategory", () => {
   });
 
   test("two failures: the reason, and nothing cached (the next statement looks again)", async () => {
-    setup([
-      { method: "GET", url: CATEGORY, once: true, response: respond({ status: 503, text: "down" }) },
-      { method: "GET", url: CATEGORY, once: true, response: respond({ status: 503, text: "down" }) },
-      { method: "GET", url: CATEGORY, response: PUBLICS },
-    ]);
+    // each lookup is a GET the transport re-sends once on 503: two lookups, four answers
+    const down = { method: "GET", url: CATEGORY, once: true, response: respond({ status: 503, text: "down" }) };
+    setup([down, down, down, down, { method: "GET", url: CATEGORY, response: PUBLICS }]);
     const failed = await fetchExecutableCategory();
     expect(failed.category).toBeNull();
     expect(failed.failure).toContain("HTTP 503");
     expect(failed.failure).toContain("tried twice");
     expect((await fetchExecutableCategory()).category?.id).toBe(7);
-    expect(lookups()).toBe(3);
+    expect(lookups()).toBe(5);
   });
 
   test("a found category is cached", async () => {

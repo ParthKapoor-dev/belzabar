@@ -8,7 +8,7 @@ never hand-roll them.
 
 | File | Contents |
 |------|----------|
-| `transport.ts` | `httpRequest` (timeouts, IPv4 pinning, safe retry), `defaultTimeoutMs`, `resolveTimeoutMs`, `isConnectPhaseError`, `singleFlight`, `createLimiter`, `sleep`, `isReplayableBody` |
+| `transport.ts` | `httpRequest` (timeouts, IPv4 pinning, safe retry, one retry of a read on 502/503/504), `defaultTimeoutMs`, `resolveTimeoutMs`, `isConnectPhaseError`, `singleFlight`, `createLimiter`, `sleep`, `isReplayableBody` |
 | `api.ts` | `apiFetch`: authenticated Expertly client |
 | `auth.ts` | Per-env sessions: `login`, `ensureSession`, `refreshSession`, `loadSession`, `jwtExpiry`, `isTokenExpired` |
 | `errors.ts` | Response → `CliError`: `httpError`, `apiError`, `ensureApiOk`, `expectJson`, `readJsonOrNull`, `expectFound`, `badJsonError`; safe bodies `summarizeBody`, `readBodySummary`, `readErrorBody` |
@@ -50,6 +50,10 @@ Sessions live in `sessions/<env>.json` (0600). Login uses the read timeout. Erro
 - Network failure → `HTTP_NETWORK_ERROR` (`details: {method, connectPhase, mayHaveCompleted,
   retryable}`). A failure on the pinned IP evicts the pin and retries once by hostname only
   when nothing was sent (connect phase) or the method is a read.
+- A GET/HEAD answered 502/503/504 (the gateway in front of the app: a restart, a brief
+  overload) is re-sent once after 1 s, announced with `lifecycle.notice`; the second answer is
+  returned whatever it is. Writes are never re-sent. `setGatewayRetryDelayForTesting` sets the
+  pause (fakeFetch makes it 0).
 - Use `httpRequest` directly for non-Expertly hosts (Teamwork, Jenkins).
 
 ## IPv4 pinning (`dns.ts`)

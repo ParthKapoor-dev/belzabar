@@ -13,9 +13,13 @@
 //     The same limit is an idle deadline on the body read;
 //   - network failures mapped to CliError HTTP_NETWORK_ERROR (never an
 //     UNHANDLED_EXCEPTION);
+//   - a GET/HEAD answered 502/503/504 (a gateway between the app and us:
+//     restart, brief overload) is re-sent once after a short pause, with a
+//     notice; writes are never re-sent;
 //   - verbose logging with secrets redacted.
 
 import { CliError } from "../command";
+import { lifecycle } from "../ui";
 import { vlog, vtime } from "../verbose";
 import { trustedBelzEnv } from "../config/env-vars";
 import { evictIpv4Cache, prepareIpv4Fetch } from "./dns";
@@ -207,12 +211,33 @@ function bodyTimeoutError(timeoutMs: number, label: string, method: string): Cli
   });
 }
 
+/** Gateway answers worth one more try for a read: the app behind the proxy is restarting or briefly overloaded. */
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+const GATEWAY_RETRY_DELAY_MS = 1_000;
+let gatewayRetryDelayMs = GATEWAY_RETRY_DELAY_MS;
+
+/** Test seam: the pause before a read's 502/503/504 retry (default 1 s). */
+export function setGatewayRetryDelayForTesting(ms?: number): void {
+  gatewayRetryDelayMs = ms ?? GATEWAY_RETRY_DELAY_MS;
+}
+
 /**
  * fetch() with the wi-impl transport policy. Resolves with any HTTP status (use
  * errors.ts to map non-OK responses); rejects only with CliError
- * (HTTP_TIMEOUT / HTTP_NETWORK_ERROR / HTTP_ABORTED).
+ * (HTTP_TIMEOUT / HTTP_NETWORK_ERROR / HTTP_ABORTED). A GET/HEAD answered
+ * 502/503/504 is re-sent once (the second answer is returned, whatever it is).
  */
 export async function httpRequest(url: string, init: HttpInit = {}): Promise<Response> {
+  const response = await requestOnce(url, init);
+  const method = (init.method ?? "GET").toUpperCase();
+  if (!GATEWAY_STATUSES.has(response.status) || (method !== "GET" && method !== "HEAD")) return response;
+  lifecycle.notice(`${method} ${safeUrl(url)} answered ${response.status}; retrying once…`);
+  await response.arrayBuffer().catch(() => undefined); // free the connection
+  await sleep(gatewayRetryDelayMs);
+  return requestOnce(url, init);
+}
+
+async function requestOnce(url: string, init: HttpInit): Promise<Response> {
   const { timeoutMs: t, pinIpv4 = true, ...rest } = init;
   const method = (rest.method ?? "GET").toUpperCase();
   const timeoutMs = resolveTimeoutMs(t, method);

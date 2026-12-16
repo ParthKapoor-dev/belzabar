@@ -19,6 +19,7 @@
 
 import { readFileSync } from "fs";
 import { setIpv4ResolverForTesting } from "../http/dns";
+import { setGatewayRetryDelayForTesting } from "../http/transport";
 
 export interface RecordedRequest {
   method: string;
@@ -199,6 +200,7 @@ export class FakeFetch {
     this.original = globalThis.fetch;
     globalThis.fetch = Object.assign(this.fetch, { preconnect: () => {} }) as unknown as typeof fetch;
     setIpv4ResolverForTesting(() => FAKE_IP);
+    setGatewayRetryDelayForTesting(0); // a read answered 502/503/504 is retried at once
     return this;
   }
 
@@ -208,6 +210,7 @@ export class FakeFetch {
     globalThis.fetch = this.original;
     this.original = null;
     setIpv4ResolverForTesting(null);
+    setGatewayRetryDelayForTesting();
   }
 
   [Symbol.dispose](): void {

@@ -28,7 +28,8 @@ refuse to write anywhere else (`assertSafeBelzHome`).
   headers})` or `fixture(path)`. String patterns match the full URL or path (+ query), with `*`
   wildcards. It records `requests` / `calls(method, pattern)`; an unmatched request throws
   (and lands in `unmatched`). `install()` also stubs DNS so `apiFetch`'s IPv4 pinning runs
-  offline; `url` is the logical URL, `wireUrl` the pinned one.
+  offline; `url` is the logical URL, `wireUrl` the pinned one. A GET/HEAD route answering
+  502/503/504 is requested twice (the transport's one retry, with no pause under fakeFetch).
 - **`withTempEnvConfig({envs, teamwork?, jenkins?, activeEnv?, defaultEnv?})`** writes
   `config.json` and `sessions/<env>.json` (token `"test-token"` by default; `null` = no session,
   so the command logs in), reloads the config and resets the active env. `.restore()` puts
