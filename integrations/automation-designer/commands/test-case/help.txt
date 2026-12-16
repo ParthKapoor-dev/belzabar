@@ -4,6 +4,11 @@ Manage persistent test cases attached to an AD method's test suite. Every
 write is read back from the suite and compared with what was sent
 (AD_TESTCASE_VERIFY_FAILED when it did not land).
 
+A draft and its published copy have separate suites, and `wi-impl ad publish`
+replaces the published suite with a copy of the draft's: a case created or
+fixed only on the published uuid is lost at the next publish. Write cases to
+the draft (or to both).
+
 Actions:
   list <uuid>                             List test cases: the same structured result
                                           as wi-impl ad test-cases ({testSuiteId, testCases, total})

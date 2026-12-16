@@ -21,7 +21,9 @@ The publish also changes what is not in the method body:
     warns before publishing when the published suite has cases the draft
     lacks (back them up with `wi-impl ad test-case export <published uuid>`),
     and reports data.testSuite {previousSuiteId, suiteId, copied[{name,
-    draftId, publishedId, previousId?}], removed[{id, name}]}.
+    draftId, publishedId, previousId?}], removed[{id, name}]}. So a fix made
+    only on the published suite is lost at the next publish: fix test cases
+    on the draft (or on both).
   - Removed inputs: an input the published copy has and the draft dropped is
     removed by the platform from every caller step, PUBLISHED callers too
     (they stop passing it until republished). wi-impl warns before publishing
