@@ -29,7 +29,10 @@ Accepted keys: `name`, `summary`, `description`, `scope`, `inputs[{code, testVal
   `AD_SERIALIZER_DRIFT`. Metadata, step ids, changelogs and permissions go back verbatim, which
   the server's state check requires. Method inputs, outputs and variables are matched by uuid,
   else key, else fieldCode: older methods store outputs without a `key`.
-- Custom code keeps its stored encoding; SQL keeps its slot's `encodingType`.
+- Custom code keeps its stored encoding; SQL keeps its slot's `encodingType`. A plain-text value
+  (SQL, an input value, an echo expression) written into an input flagged `encodedBase64: true`
+  clears the flag (`clearsBase64Flag`): left on, the runtime base64-decodes the text ("Illegal
+  base64 character") and lint reports ENC1.
 
 ## Structural ops (`ops.ts`)
 

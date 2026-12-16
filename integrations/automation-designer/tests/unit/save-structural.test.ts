@@ -259,6 +259,34 @@ describe("update-step on existing steps", () => {
     expect((q.body.steps![0]!.inputs![0]!.properties as Array<{ key: string; value: string }>).find((x) => x.key === "queryString")!.value).toBe("SELECT 42");
   });
 
+  test("L3: plain SQL written into an input flagged encodedBase64 clears the flag (sql, parsedSteps sql, inputs); ENC1 is gone", () => {
+    // as a live step stores it: encodingType NONE, encodedBase64 true, the SQL base64-encoded
+    const flagged = () => {
+      const b = real(U);
+      const q = (b.steps![0]!.inputs![0]!.properties as Array<Record<string, unknown>>).find((x) => x.key === "queryString")!;
+      Object.assign(q, { value: Buffer.from("SELECT 1").toString("base64"), encodingType: "NONE", encodedBase64: true });
+      return b;
+    };
+    const slotOf = (b: V2MethodResponse) => (b.steps![0]!.inputs![0]!.properties as Array<Record<string, unknown>>).find((x) => x.key === "queryString")!;
+    const enc1 = (b: V2MethodResponse) => validateMethodV2({ after: b }).warnings.filter((f) => f.rule === "ENC1" && f.path.startsWith("steps[0]"));
+    expect(enc1(plan(flagged(), [{ op: "update-step", step: 4, set: { description: "x" } }]).body)).toEqual([]); // valid base64: no finding
+    const p = plan(flagged(), [{ op: "update-step", step: 1, set: { sql: "SELECT 42" } }]);
+    expect(slotOf(p.body)).toMatchObject({ value: "SELECT 42", encodedBase64: false, encodingType: "NONE" });
+    expect(enc1(p.body)).toEqual([]);
+    const viaParsed = planV2Overlay(flagged(), { parsedSteps: [{ orderIndex: 1, sql: "SELECT 1" }] }, { catalog: catalog() });
+    expect(slotOf(viaParsed.body)).toMatchObject({ value: "SELECT 1", encodedBase64: false });
+    expect(viaParsed.applied).toEqual(["parsedSteps[orderIndex=1].sql", "parsedSteps[orderIndex=1].sql.encodedBase64"]);
+    // plain SQL already stored under the flag (the broken state): re-saving the same text repairs the flag
+    const broken = flagged();
+    Object.assign(slotOf(broken), { value: "SELECT 1" });
+    expect(planV2Overlay(broken, { parsedSteps: [{ orderIndex: 1, sql: "SELECT 1" }] }, { catalog: catalog() }).applied).toEqual(["parsedSteps[orderIndex=1].sql.encodedBase64"]);
+    const viaInputs = plan(flagged(), [{ op: "update-step", step: 1, set: { inputs: { "body.queryString": "SELECT 7" } } }]);
+    expect(slotOf(viaInputs.body)).toMatchObject({ value: "SELECT 7", encodedBase64: false });
+    // a base64 value written to a flagged input keeps the flag
+    const b64 = Buffer.from("SELECT 9").toString("base64");
+    expect(slotOf(plan(flagged(), [{ op: "update-step", step: 1, set: { inputs: { "body.queryString": b64 } } }]).body).encodedBase64).toBe(true);
+  });
+
   test("code keeps the stored encoding: base64 stays base64, plain stays plain", () => {
     const b = real(B64_CC);
     b.metadata.state = "DRAFT";

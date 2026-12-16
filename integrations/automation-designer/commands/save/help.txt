@@ -119,6 +119,11 @@ Arguments:
                         step of another kind. Code and SQL are plain text; they
                         are stored in the step's existing encoding (new steps:
                         plain, base64 only if the text itself is base64).
+                        Plain text written into an input flagged
+                        encodedBase64 (SQL, --sql-file, an input value)
+                        sets the flag false: left on, every run fails
+                        "Illegal base64 character" and lint reports ENC1.
+                        Re-saving the same SQL repairs a step left that way.
                         Platform traps: custom code takes no inputs
                         — #{name} is spliced into the source as text, so
                         splice scalars only: an indexed expression

@@ -28,7 +28,7 @@ import { decodeBase64Strict, encodeBase64 } from "../base64";
 import { parseV2Step } from "../parser/steps/v2";
 import type { ParseOptions } from "../parser/steps/classify";
 import { diffPaths, getAtPath, isUnder, jsonEqual, pathSegments } from "./diff";
-import { ABSENT_INPUT_NOTE, emptyCatalog, encodeSql, findSqlSlot, Problems, type ServiceCatalog } from "./compact";
+import { ABSENT_INPUT_NOTE, clearsBase64Flag, emptyCatalog, encodeSql, findSqlSlot, Problems, type ServiceCatalog } from "./compact";
 import { applyStructuralOps, OP_NAMES } from "./ops";
 import { escapeRichText } from "../compact";
 
@@ -210,7 +210,9 @@ export function planV2Overlay(live: V2MethodResponse, overlay: unknown, opts: Pl
               notApplied.push({ key: label(f), reason: `step ${idx} has no queryString input to write the SQL into` });
               continue;
             }
-            edits.push({ key: label(f), path: `${slot.path}.value`, value: encodeSql(slot.input, value) });
+            const written = encodeSql(slot.input, value);
+            edits.push({ key: label(f), path: `${slot.path}.value`, value: written });
+            if (clearsBase64Flag(slot.input, written)) edits.push({ key: `${label(f)}.encodedBase64`, path: `${slot.path}.encodedBase64`, value: false });
             continue;
           }
           // expression
@@ -223,6 +225,7 @@ export function planV2Overlay(live: V2MethodResponse, overlay: unknown, opts: Pl
             continue;
           }
           edits.push({ key: label(f), path: `${base}.inputs[0].value`, value });
+          if (clearsBase64Flag(raw.inputs[0]!, value)) edits.push({ key: `${label(f)}.encodedBase64`, path: `${base}.inputs[0].encodedBase64`, value: false });
         }
       });
     }

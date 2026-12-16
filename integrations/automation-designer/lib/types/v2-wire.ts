@@ -90,6 +90,8 @@ export interface V2StepInput {
   properties?: unknown[];
   reference?: string;
   encodingType?: string;
+  /** The runtime base64-decodes the value when true (whatever encodingType says). */
+  encodedBase64?: boolean | null;
   [extra: string]: unknown;
 }
 

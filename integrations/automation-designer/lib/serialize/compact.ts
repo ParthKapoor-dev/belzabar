@@ -432,6 +432,7 @@ function setStepInput(
     if (leaf) {
       const v = stringValue(value);
       node.value = v;
+      if (clearsBase64Flag(node, v)) node.encodedBase64 = false;
       if (SPEL.test(v) || node.combineInput === undefined) node.combineInput = true;
       // An ARRAY input given a value loses its value-less child placeholders, as the AD
       // screen does: a kept one fails every run (getInputMappingDetails() is null, K3).
@@ -594,6 +595,7 @@ export function applyStepFields(
       const slot = findSqlSlot(step.inputs, "");
       if (slot) {
         slot.input.value = encodeSql(slot.input, set.sql);
+        if (clearsBase64Flag(slot.input, slot.input.value)) slot.input.encodedBase64 = false;
         if (SPEL.test(set.sql)) slot.input.combineInput = true;
       } else setStepInput((step.inputs ??= []), "body.queryString", set.sql, contract, at("sql"), p);
       changed.push("sql");
@@ -835,13 +837,24 @@ export function expandCompactStep(given: unknown, catalog: ServiceCatalog, where
 
 /**
  * SQL encoding is flag-driven (`encodingType`): BASE_64 slots holding base64
- * get base64; everything else stays plain (a BASE_64 flag on a plain value is
- * ignored by the runtime, so plain stays plain there too).
+ * get base64; everything else stays plain (a BASE_64 encodingType on a plain
+ * value is ignored by the runtime, so plain stays plain there too). The
+ * `encodedBase64` flag is not ignored: see clearsBase64Flag.
  */
 export function encodeSql(slot: V2StepInput, sql: string): string {
   const v = slot.value;
   const storedB64 = slot.encodingType === "BASE_64" && (typeof v !== "string" || v.length === 0 || decodeBase64Strict(v) !== null);
   return storedB64 ? encodeBase64(sql) : sql;
+}
+
+/**
+ * L3: writing `written` (plain text, not base64) into an input flagged
+ * `encodedBase64: true` must clear the flag: left on, the runtime
+ * base64-decodes the text ("Illegal base64 character", live) and lint/publish
+ * report ENC1.
+ */
+export function clearsBase64Flag(input: V2StepInput, written: string): boolean {
+  return input.encodedBase64 === true && decodeBase64Strict(written) === null;
 }
 
 /** Same slot the parser reads (`body.queryString`, else the first BASE_64 string input), with its path. */
