@@ -80,7 +80,10 @@ wi-impl <token> [args]
   flags; with `--llm` it is a `wi-impl.help` envelope `{data: {text}}`.
 - **Unknown commands and flags.** `options.unknownHint()` (the CLI's "newer wi-impl may have it:
   `wi-impl update`" sentence) is appended to `UNKNOWN_COMMAND` / `UNKNOWN_SUBCOMMAND` /
-  `UNKNOWN_FLAG` errors, and printed under the human command list.
+  `UNKNOWN_FLAG` errors, and printed under the human command list. Before it, `UNKNOWN_COMMAND`
+  carries a "Did you mean …?" from `suggestCommand` (`details.suggestion`): a token holding a
+  space whose first word is a command (zsh passed `"release matrix"` as ONE argument) → the words
+  apart; else `options.commandSynonyms` (`ad search` → `ad find`); else the closest known name.
 - **`--version`** prints `options.build` (`{version, sha, dirty, builtAt}`); `wi-impl.version`
   envelope with `--llm`.
 - **Env guard.** Without `--env` the default env is used (see [`config/`](./config/README.md)).

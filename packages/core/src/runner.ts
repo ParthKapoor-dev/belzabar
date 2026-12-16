@@ -12,7 +12,7 @@ import { printErr, prompts, renderHuman, renderLLM, setOutputMode } from "./ui";
 import { ui as theme, symbols, wordmark } from "./theme";
 import { verboseEnabled, vlog } from "./verbose";
 import { ENVELOPE_VERSION } from "./envelope";
-import { declaresFlag, type AnyArgsDef } from "./args";
+import { declaresFlag, suggest, type AnyArgsDef } from "./args";
 import { parseSelectPath, selectFromEnvelope, type Selection } from "./output/select";
 
 interface NamespaceDefinition {
@@ -66,6 +66,79 @@ export interface NamespacedCliOptions {
    * suggests `wi-impl update` when a newer release may know it). Null adds nothing.
    */
   unknownHint?: () => string | null;
+  /**
+   * Commands people guess that do not exist → the real one, both without the binary name
+   * (`"ad search": "ad find"`, `env: "envs"`). Used for the "Did you mean …?" of UNKNOWN_COMMAND.
+   */
+  commandSynonyms?: Record<string, string>;
+}
+
+/** A "Did you mean …?" for an unknown command: the sentence, and the invocation it suggests. */
+interface CommandSuggestion {
+  sentence: string;
+  suggestion: string;
+}
+
+/**
+ * Suggest a command for the unknown `token` typed after `prefix` (`wi-impl` or `wi-impl ad`).
+ * A token holding whitespace reached wi-impl as ONE argument (`for c in "release matrix"` in
+ * zsh, or a quoted string), so when its first word is a command it is the same words, passed
+ * apart. Otherwise a listed synonym (`ad search` → `ad find`), else the closest known name.
+ */
+export function suggestCommand(
+  prefix: string,
+  token: string,
+  known: readonly string[],
+  synonyms: Record<string, string> = {}
+): CommandSuggestion | null {
+  const root = rootName(prefix);
+  const sub = prefix.split(" ").slice(1).join(" ");
+  const qualify = (rest: string) => [root, rest].filter(Boolean).join(" ");
+  const words = token.trim().split(/\s+/).filter(Boolean);
+  if (words.length > 1 && known.includes(words[0]!)) {
+    const suggestion = [prefix, ...words].join(" ");
+    return {
+      sentence: `'${token}' reached ${root} as ONE argument (a quoted string, or a shell variable zsh does not split); ` +
+        `pass the words separately: ${suggestion}`,
+      suggestion,
+    };
+  }
+  const synonym = synonyms[[sub, token].filter(Boolean).join(" ")];
+  if (synonym) return { sentence: `Did you mean: ${qualify(synonym)}?`, suggestion: qualify(synonym) };
+  const close = words.length === 1 ? suggest(token, known) : undefined;
+  if (close) return { sentence: `Did you mean: ${prefix} ${close}?`, suggestion: `${prefix} ${close}` };
+  return null;
+}
+
+/** UNKNOWN_COMMAND outcome (envelope or human print), with the suggestion when there is one. */
+function unknownCommandOutcome(
+  outputMode: "human" | "llm",
+  binaryName: string,
+  token: string,
+  message: string,
+  startedAt: number,
+  hint: CommandSuggestion | null,
+  printList: () => void
+): RunOutcome {
+  if (outputMode === "llm") {
+    return envelopeOutcome(
+      outputMode,
+      runnerEnvelope(binaryName, "runner", token, startedAt, {
+        ok: false,
+        error: {
+          code: "UNKNOWN_COMMAND",
+          message: hint ? `${message}. ${hint.sentence}` : message,
+          ...(hint ? { details: { suggestion: hint.suggestion } } : {}),
+        },
+      }),
+      1
+    );
+  }
+  return unknownPrintOutcome(() => {
+    printErr(theme.err(message));
+    if (hint) printErr(theme.warn(hint.sentence));
+    printList();
+  });
 }
 
 const UNKNOWN_CODES = new Set(["UNKNOWN_COMMAND", "UNKNOWN_SUBCOMMAND", "UNKNOWN_FLAG"]);
@@ -569,6 +642,8 @@ interface DispatchOptions {
   base?: number;
   /** Namespace default for `envAware`. */
   envAware?: boolean;
+  /** See `NamespacedCliOptions.commandSynonyms`. */
+  commandSynonyms?: Record<string, string>;
 }
 
 /**
@@ -615,20 +690,8 @@ export async function dispatchCommand(
   const command = (commandModule?.default ?? commandModule) as CommandModule<any, any>;
 
   if (!command) {
-    if (outputMode === "llm") {
-      return envelopeOutcome(
-        outputMode,
-        runnerEnvelope(binaryName, "runner", commandName, startedAt, {
-          ok: false,
-          error: { code: "UNKNOWN_COMMAND", message: `Unknown command: ${binaryName} ${commandName}` },
-        }),
-        1
-      );
-    }
-    return unknownPrintOutcome(() => {
-      printErr(theme.err(`Unknown command: ${theme.bold(`${binaryName} ${commandName}`)}`));
-      listCommandsHuman();
-    });
+    const hint = suggestCommand(binaryName, commandName, Object.keys(commandMap), opts.commandSynonyms);
+    return unknownCommandOutcome(outputMode, binaryName, commandName, `Unknown command: ${binaryName} ${commandName}`, startedAt, hint, listCommandsHuman);
   }
 
   if (hasHelpFlag(args.slice(1))) {
@@ -967,7 +1030,7 @@ async function dispatchResolved(
     }
 
     const outcome = await dispatchCommand(remainingArgs, ns.commands!, outputMode, modBinaryName, helpResolver, {
-      globals, base: 1, envAware: ns.envAware,
+      globals, base: 1, envAware: ns.envAware, commandSynonyms: options.commandSynonyms,
     });
     // Runner-level envelopes are named after the root binary, not the module.
     return outcome;
@@ -993,20 +1056,9 @@ async function dispatchResolved(
   }
 
   // Unknown
-  if (outputMode === "llm") {
-    return envelopeOutcome(
-      outputMode,
-      runnerEnvelope(options.binaryName, "runner", token, startedAt, {
-        ok: false,
-        error: { code: "UNKNOWN_COMMAND", message: `Unknown module or command: ${token}` },
-      }),
-      1
-    );
-  }
-  return unknownPrintOutcome(() => {
-    printErr(theme.err(`Unknown module or command: ${theme.bold(token)}`));
-    printHelp();
-  });
+  const known = [...Object.keys(options.namespaces), ...Object.keys(options.topLevel)];
+  const hint = suggestCommand(options.binaryName, token, known, options.commandSynonyms);
+  return unknownCommandOutcome(outputMode, options.binaryName, token, `Unknown module or command: ${token}`, startedAt, hint, printHelp);
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

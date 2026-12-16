@@ -49,6 +49,25 @@ const NAMESPACES: Array<{ key: string; name: string; description: string; regist
   { key: "release", name: "Release promotion tracking", description: "Audit releases: link tickets, trace items, detect collisions.", registry: releaseRegistry, header: "wi-impl release <cmd>  —  Release promotion tracking" },
 ];
 
+/**
+ * Commands agents guessed that do not exist → the real one (the "Did you mean …?" of
+ * UNKNOWN_COMMAND; close spellings are suggested without an entry here).
+ */
+export const COMMAND_SYNONYMS: Record<string, string> = {
+  env: "envs",
+  environments: "envs",
+  "ad search": "ad find",
+  "ad list": "ad find",
+  "ad get": "ad show",
+  "ad method": "ad show",
+  "pd search": "pd find",
+  "pd get": "pd show",
+  "rd search": "rd find",
+  "tw find": "tw search",
+  "tw get": "tw task",
+  "tw comment": "tw add-comment",
+};
+
 /** Every registry, keyed by the repo dir that owns its `commands/` folder (for tests). */
 export const REGISTRIES: Record<string, CommandRegistry> = {
   "integrations/automation-designer": adRegistry,
@@ -89,6 +108,7 @@ export function buildCliOptions(): NamespacedCliOptions {
     build: BUILD,
     helpFull: buildHelpFull,
     unknownHint: () => updateHint(BUILD),
+    commandSynonyms: COMMAND_SYNONYMS,
   };
 }
 

@@ -1,7 +1,8 @@
 Usage: wi-impl ad category create <name> --env <env> [flags]
 
 Create a new AD category (service). Only the create sub-action is supported
-today.
+today. To read categories: wi-impl ad categories (all of them); the methods
+in one: wi-impl ad find with its category option (see wi-impl ad find --help).
 
 Flags:
   --description <d>   Human-readable description

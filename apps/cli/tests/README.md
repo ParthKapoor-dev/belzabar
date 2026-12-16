@@ -21,6 +21,7 @@ whole command set. Run with `bun test apps/cli` or `bun run check`.
 | `cache-command.test.ts`, `cache-prune-local.test.ts` | `wi-impl cache` invalidate body and guards, `--repeat`; `prune-local` |
 | `cache-bypass-flags.test.ts` | Every cache-bypass flag accepts both `--force` and `--refresh` (same key) |
 | `envs-command.test.ts` | `wi-impl envs` with nothing configured: `configPath`, a warning naming the file read and `WI_IMPL_HOME`; the same hint on `ENV_NOT_SELECTED` / `INVALID_ENV` |
+| `unknown-command-hints.test.ts` | UNKNOWN_COMMAND's "Did you mean …?": synonyms (`ad search` → `ad find`, `env list` → `envs`), close spellings, a one-argument `"release matrix"`; every synonym names a real command; `ad category <id>` names the commands that read one |
 | `file-command.test.ts` | `wi-impl file get`: link / hash parsing, download with the session, env mismatch, `--force`, 404 |
 | `setup-config-exec.test.ts` | `setup` merges and stores explicit password encodings; `config token` re-logs in on expiry or `--refresh` |
 | `update-paths.test.ts` | `wi-impl update` never discards local work and installs to the recorded dir |
