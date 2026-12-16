@@ -7,3 +7,4 @@ wi-impl ad save <file> --uuid <uuid> --env <env> --strict  :->  Validator warnin
 wi-impl ad save <file> --uuid <uuid> --env <env> --dry-run-compile  :->  Also run the online validator checks (server compile dry run)
 wi-impl ad save <file> --uuid <uuid> --env <env> --no-validate  :->  Skip the validator (logged loudly; not recommended)
 wi-impl ad save <file> --uuid <uuid> --env <env> --keep-case-changes  :->  Leave the test cases as the server rewrote them on the save (default: wi-impl puts them back and reports data.testCases)
+wi-impl ad save --replace-with <spec> --uuid <uuid> --env <env>  :->  Replace the draft's whole contract and every step with a compact spec (the ad create format); keeps uuid, category, name unless set, and the uuid of every kept input/variable/output; omitted attributes reset to the create defaults; same validation, --dry-run, --yes and verify

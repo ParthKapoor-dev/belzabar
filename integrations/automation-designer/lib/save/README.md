@@ -18,6 +18,8 @@ the verification.
 | `test-values.ts` | `storedTestValues` (V1 read of the inputs carrying a stored testValue; null when unreadable), the save's drop warning and the create note. |
 | `preview.ts` | The dry run's preview: `previewChanges` (before/after of every changed field), `namedOrder`, `outputsToMethod`. |
 | `name-check.ts` | `findNameConflict`: a rename onto a name or alias another method of the category holds (the category listing: unpublished drafts and published methods; exact match, as the server). `ad save` refuses it before the POST (`AD_METHOD_EXISTS`); `--dry-run` returns `nameConflict` and `valid: false`. |
+| `replace.ts` | `replaceOverlay`: `ad save --replace-with` turns a compact spec into the overlay that replaces the draft's contract and steps (remove every step, remove unlisted fields, upsert the rest with omitted attributes reset, add the spec's steps); category must match. |
+| `reset.ts` | `ad reset-draft`: `buildResetBody` (the published body under the draft's identity) and `resetDraftToPublished` (see below). |
 | `output-keys.ts` | `fillOutputKeys`: writes a keyless method output's `key` from its fieldCode before the save (and adds it to the verify). |
 | `normalise.ts` | `normalisedChange` / `splitNormalised`: server rewrites the verify accepts as unchanged (encoding flags, account label, condition form). |
 | `case-guard.ts` | `guardTestCases` / `planCaseRestores`: puts back the test cases a V2 body write rewrote (shared by `ad save` and `ad history restore`). |
@@ -89,6 +91,24 @@ V2 read. The result is `data.testCases {changedByServer, restored, failed}`; a f
 also a warning. `--keep-case-changes` reports the changes without restoring (`kept: true`).
 This runs before the verify, so an `AD_SAVE_VERIFY_FAILED` carries `details.testCases` too.
 
+## Replace and reset
+
+- **`ad save --replace-with <spec>`** reads the spec as `ad create` does (`readSpecFile`) and,
+  once the draft is read, builds the overlay with `replaceOverlay`; the rest is the save pipeline
+  above. Kept inputs / variables / outputs keep their uuid; a cleared default (`default: null`)
+  that reads back absent counts as landed. Loops and V1 mappings of removed steps are neither
+  carried nor reported.
+- **`ad reset-draft`** saves the published V2 body onto the draft (`buildResetBody`): the draft
+  keeps its uuid, metadata version / service / internal / reference / state, change log and
+  permissionSet; field uuids by key and step ids by position. The body is copied as stored, not
+  re-expanded, so mappings of callee outputs that no longer exist and `combineInput: false` stay.
+  Never-published drafts are refused (`AD_RESET_NO_PUBLISHED`); a draft already identical is
+  `UNCHANGED` (no write). Same rails as a save: confirmation, freshness re-GET, POST without
+  `testSuite`, case guard, cache eviction. The verify is the logic fingerprint against the
+  published copy (`ad state` inSync), else `AD_SAVE_VERIFY_FAILED {contentDiff}`; a stored body
+  that still differs is a warning (`bodyDiffers`). The validator's findings on the published body
+  are reported, never blocking.
+
 ## Publish, create, delete
 
 - **publish** (`commands/publish`) validates the draft; errors the published copy already
@@ -114,7 +134,7 @@ Compiled-cache eviction is never called with an empty uuid list: the server read
 "flush the whole organisation".
 
 Tests: `save-command.test.ts`, `save-structural.test.ts`, `save-v2-overlay.test.ts`,
-`create-delete.test.ts`, `publish-changelog.test.ts`, `save-case-guard.test.ts`, `save-normalise.test.ts` in
+`create-delete.test.ts`, `publish-changelog.test.ts`, `save-case-guard.test.ts`, `save-normalise.test.ts`, `save-replace-reset.test.ts` in
 [`../../tests/unit`](../../tests/unit/README.md).
 
 Up: [`../README.md`](../README.md)

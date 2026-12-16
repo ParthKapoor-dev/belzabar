@@ -60,6 +60,9 @@ import outputsDesc from "./commands/outputs/desc.txt" with { type: "text" };
 import * as publishCmd from "./commands/publish/index";
 import publishHelp from "./commands/publish/help.txt" with { type: "text" };
 import publishDesc from "./commands/publish/desc.txt" with { type: "text" };
+import * as resetDraftCmd from "./commands/reset-draft/index";
+import resetDraftHelp from "./commands/reset-draft/help.txt" with { type: "text" };
+import resetDraftDesc from "./commands/reset-draft/desc.txt" with { type: "text" };
 import * as runCmd from "./commands/run/index";
 import runHelp from "./commands/run/help.txt" with { type: "text" };
 import runDesc from "./commands/run/desc.txt" with { type: "text" };
@@ -125,6 +128,7 @@ export const registry = {
   lint: { module: lintCmd, help: lintHelp, desc: lintDesc },
   outputs: { module: outputsCmd, help: outputsHelp, desc: outputsDesc },
   publish: { module: publishCmd, help: publishHelp, desc: publishDesc },
+  "reset-draft": { module: resetDraftCmd, help: resetDraftHelp, desc: resetDraftDesc },
   run: { module: runCmd, help: runHelp, desc: runDesc },
   "run-suites": { module: runSuitesCmd, help: runSuitesHelp, desc: runSuitesDesc },
   save: { module: saveCmd, help: saveHelp, desc: saveDesc },

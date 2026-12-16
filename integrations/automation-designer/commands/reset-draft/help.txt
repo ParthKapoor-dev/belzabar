@@ -1,0 +1,65 @@
+Usage: wi-impl ad reset-draft <UUID> --env <env> [flags]
+
+Reset a method's DRAFT to its PUBLISHED copy: the published body is saved
+onto the draft (V2 route), so every change made on the draft since the last
+publish is overwritten. A PUBLISHED uuid is switched to its linked draft
+(draft guard). Refused with AD_RESET_NO_PUBLISHED when the method was never
+published. Only the draft is written; the published method is not touched.
+
+The published body is copied as stored, not rebuilt: a call step's output
+mapping of a callee output the callee no longer has, and every input's
+combineInput flag, stay as published. (Rebuilding the draft with `ad save`
+ops refuses the first and sets the second to true.) The draft keeps its
+identity: uuid, category, version history, change log, the uuid of every
+method input / variable / output with the same key, and its step ids by
+position. Name, summary, description, scope, contract and steps come from
+the published copy.
+
+To restore one of the draft's own older versions instead, use
+`wi-impl ad history restore` (see its --help).
+
+Arguments:
+  <UUID>                The draft uuid, its PUBLISHED uuid, or an AD URL.
+
+Flags:
+  --dry-run             Write nothing: report what differs. Returns {action:
+                        "DRY_RUN", draftUuid, publishedUuid, draftVersion,
+                        publishedVersion, inSync, bodyDiffers, changes[],
+                        validation{errors, warnings}}. changes are the logic
+                        paths (as `ad history diff` names them) where the
+                        draft differs from the published copy.
+  --keep-case-changes   Leave the test cases as the server rewrote them on the
+                        save (default: restore them, as `ad save` does).
+  --yes, -y             Skip the confirmation prompt (required with --llm).
+  --help, -h            Show this help message.
+
+Global Flags:
+  --env <name>          Target environment. Always required, --dry-run too.
+  --llm                 Output structured JSON envelope for scripting/LLM use.
+
+Pipeline:
+  1. draft guard; V2 GET of the draft and of the published copy
+  2. a draft that already carries the published body (same logic and stored
+     body) is not written: action "UNCHANGED"
+  3. the validator runs on the published body; its findings are reported,
+     never blocking (it is the body that is live)
+  4. confirmation (AD_CONFIRMATION_REQUIRED in --llm without --yes)
+  5. freshness re-GET: AD_VERSION_CONFLICT if the draft changed since it was read
+  6. POST /chain/v2 (without the test suite)
+  7. test cases the server rewrote are put back (data.testCases)
+  8. verify: the draft's logic fingerprint must equal the published one
+     (`ad state` inSync:true), else AD_SAVE_VERIFY_FAILED with
+     details.contentDiff. A stored body that still differs only by server
+     normalisation is a warning and data.bodyDiffers: true.
+  9. compiled cache and local cache evicted (always, once POSTed); stored
+     input testValues the save dropped are a warning (data.testValuesDropped)
+
+Data: {action: "RESET", draftUuid, publishedUuid, switchedFromPublished,
+previousVersion, version, inSync, bodyDiffers, changes[], validation{errors,
+warnings}, compiledCache, testCases{changedByServer, restored, failed},
+testValuesDropped[]}.
+
+Examples:
+  wi-impl ad reset-draft 4a1b2c3d... --env dev --dry-run --llm
+  wi-impl ad reset-draft 4a1b2c3d... --env dev --yes --llm
+  wi-impl ad state 4a1b2c3d... --env dev      (inSync true, bodyDiffers false)

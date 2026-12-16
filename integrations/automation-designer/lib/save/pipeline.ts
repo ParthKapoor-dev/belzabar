@@ -43,6 +43,7 @@ import {
   type LegacyLoop,
 } from "../v1-only";
 import { filledKeysWarning, fillOutputKeys } from "./output-keys";
+import { replaceOverlay } from "./replace";
 import { guardTestCases, type CaseGuardResult } from "./case-guard";
 import { normalisedChange, normalisedWarning, splitNormalised, type Normalised } from "./normalise";
 import { namedOrder, outputsToMethod, previewChanges, type PlannedChange } from "./preview";
@@ -82,6 +83,8 @@ interface SaveV2Input {
   dryRun?: boolean;
   /** Leave the test cases as the server rewrote them (default: restore them). */
   keepCaseChanges?: boolean;
+  /** `--replace-with`: a compact spec that replaces the draft's contract and steps (lib/save/replace.ts); `overlay` is ignored. */
+  replaceWith?: unknown;
 }
 
 export interface SaveDryRunData {
@@ -193,8 +196,9 @@ export async function saveOverlayV2(input: SaveV2Input): Promise<SaveV2Data | Sa
   }
   const draftUuid = guard.draft.uuid;
   const live = guard.draft.raw as V2MethodResponse;
-  const ops = isObj(input.overlay) ? input.overlay.ops : undefined;
-  const plan = await planWithContracts(live, await resolveScopeServices(input.overlay), input.env, ops);
+  const overlay = input.replaceWith !== undefined ? replaceOverlay(input.replaceWith, live) : input.overlay;
+  const ops = isObj(overlay) ? overlay.ops : undefined;
+  const plan = await planWithContracts(live, await resolveScopeServices(overlay), input.env, ops);
   for (const k of plan.unchanged) input.warn(`Overlay key ${k} is identical to the current draft; nothing to change.`);
   // K2: a keyless method output breaks every run after a V2 save; write its key now.
   const keysFilled = fillOutputKeys(plan);
@@ -202,9 +206,10 @@ export async function saveOverlayV2(input: SaveV2Input): Promise<SaveV2Data | Sa
   // The V1 body holds what the V2 route neither shows nor keeps (lib/v1-only.ts): stored
   // testValues, loops of the older editor (carried, K1), mappings of removed callee inputs (K5).
   const v1def = await readV1Definition(draftUuid);
-  const loopsCarried = carryLegacyLoops(plan, legacyLoops(v1def, live.steps), input.overlay);
+  const loopsCarried = carryLegacyLoops(plan, legacyLoops(v1def, live.steps), overlay);
   if (loopsCarried.length > 0) input.warn(loopsCarriedWarning(loopsCarried, input.dryRun ? "will be carried" : "carried"));
-  const dropped = await findDroppedMappings(v1def, live);
+  // a mapping on a step the ops remove goes with the step: not worth a warning
+  const dropped = (await findDroppedMappings(v1def, live)).filter((d) => !plan.structural || plan.structural.order.includes(d.step));
   if (dropped.length > 0) input.warn(droppedMappingsWarning(dropped, input.dryRun ? "will be dropped" : "dropped"));
 
   const gate = {
@@ -422,6 +427,7 @@ export function verifyStructural(uuid: string, expected: unknown, after: unknown
     const got = getAtPath(after, p);
     if (underTouched(p)) {
       if (want === undefined) continue; // server-filled
+      if (want === null && got === undefined) continue; // a cleared field (e.g. default: null) reads back absent
       const last = p.replace(/\[\d+\]$/, "").split(".").pop() ?? "";
       if (PADDED_KEYS.has(last) && typeof want === "string" && typeof got === "string" && want.trim().toLowerCase() === got.trim().toLowerCase()) continue;
       notLanded.push({ path: p, expected: want, actual: got });

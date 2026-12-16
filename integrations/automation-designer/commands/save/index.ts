@@ -7,6 +7,7 @@ import { requireConfirmation } from "../../lib/args/confirm";
 import { saveOverlayV2, type SaveDryRunData, type SaveV2Data } from "../../lib/save/pipeline";
 import { VALIDATION_FLAGS } from "../../lib/save/flags";
 import { addFileFlagOps, resolveOverlaySources } from "../../lib/save/sources";
+import { readSpecFile } from "../../lib/save/spec";
 import { abbreviate, oneLine } from "../../lib/compact";
 
 interface SaveArgs {
@@ -20,6 +21,7 @@ interface SaveArgs {
   strict: boolean;
   dryRunCompile: boolean;
   keepCaseChanges: boolean;
+  replaceWith: string | null;
 }
 
 export const args = defineArgs({
@@ -38,6 +40,7 @@ export const args = defineArgs({
     "code-file": { type: "string", repeatable: true, description: "N=path: replace step N's custom code with the file" },
     "dry-run": { type: "boolean", description: "Plan and validate only; nothing is written" },
     "keep-case-changes": { type: "boolean", description: "Leave the test cases as the server rewrote them on the save (default: restore them)" },
+    "replace-with": { type: "string", description: "Compact spec (the `ad create` format): replace the draft's contract and every step with it" },
   },
 });
 
@@ -49,8 +52,15 @@ const command: CommandModule<SaveArgs, SaveV2Data | SaveDryRunData> = {
   parseArgs(argv) {
     const { positionals, flags } = args.parse(argv);
     const filePath = positionals.file ?? null;
-    if (!filePath && flags.sqlFile.length === 0 && flags.codeFile.length === 0) {
-      throw new CliError("Missing <file> argument (or --sql-file / --code-file).", { code: "MISSING_FILE" });
+    const replaceWith = flags.replaceWith ?? null;
+    if (replaceWith && (filePath || flags.sqlFile.length > 0 || flags.codeFile.length > 0)) {
+      // their step numbers name fetched steps, and the replace removes every one
+      throw new CliError("--replace-with replaces the whole draft: it takes no overlay <file>, --sql-file or --code-file (put the change in the spec).", {
+        code: "INVALID_ARGUMENT",
+      });
+    }
+    if (!filePath && !replaceWith && flags.sqlFile.length === 0 && flags.codeFile.length === 0) {
+      throw new CliError("Missing <file> argument (or --sql-file / --code-file / --replace-with).", { code: "MISSING_FILE" });
     }
     return {
       filePath,
@@ -63,6 +73,7 @@ const command: CommandModule<SaveArgs, SaveV2Data | SaveDryRunData> = {
       strict: flags.strict,
       dryRunCompile: flags.dryRunCompile,
       keepCaseChanges: flags.keepCaseChanges,
+      replaceWith,
     };
   },
   async execute(a, context) {
@@ -88,7 +99,9 @@ const command: CommandModule<SaveArgs, SaveV2Data | SaveDryRunData> = {
       await addFileFlagOps(overlay as Record<string, unknown>, { sqlFiles: a.sqlFiles, codeFiles: a.codeFiles }, process.cwd());
     }
 
+    const replaceWith = a.replaceWith ? await readSpecFile(a.replaceWith) : undefined;
     const data = await saveOverlayV2({
+      replaceWith,
       dryRun: a.dryRun,
       keepCaseChanges: a.keepCaseChanges,
       uuid: resolveMethodRef(a.uuid),

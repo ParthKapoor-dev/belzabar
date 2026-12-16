@@ -23,7 +23,7 @@ asks for confirmation (in `--llm` mode it needs `--yes` instead).
 | `export`, `export-category`, `import` | Export JSON; **W** import (refuses published records and validator errors). |
 | `history list\|show\|diff\|restore`, `diff`, `trace` | Version history (**W** `restore`), history, cross-env or step-of-two-methods diff, where a method is on every env. |
 | `validate`, `lint` | The validator (L1–L3, `--online` L4) and advisory review rules, on a uuid or a local file. |
-| `save`, `create`, `delete`, `publish`, `changelog` | **W** the write pipeline ([`../lib/save/README.md`](../lib/save/README.md)); `changelog` lists notes and writes one with `--note`. |
+| `save`, `create`, `delete`, `publish`, `reset-draft`, `changelog` | **W** the write pipeline ([`../lib/save/README.md`](../lib/save/README.md)); `save --replace-with` rewrites a draft from a compact spec, `reset-draft` copies the published body onto the draft; `changelog` lists notes and writes one with `--note`. |
 | `test`, `run`, `run-suites`, `save-suite` | **W** execute a method (inline test, live execute, local suites); `save-suite` writes a local suite file. |
 | `test-case`, `test-cases`, `test-report` | Persisted test cases (`list`, `export` and `sync` without `--apply` are reads; the rest **W**); the suite summary; the global suite report. |
 | `sql dbs\|run\|explain\|tables\|describe` | Read-only SQL. |

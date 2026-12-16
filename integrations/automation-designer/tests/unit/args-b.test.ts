@@ -23,7 +23,7 @@ describe("save", () => {
   test("parses file, --uuid, -y", () => {
     expect(parse(saveCmd, ["f.json", "--uuid", "abc", "-y"])).toEqual({
       filePath: "f.json", uuid: "abc", yes: true, noValidate: false, strict: false, dryRunCompile: false,
-      sqlFiles: [], codeFiles: [], dryRun: false, keepCaseChanges: false,
+      sqlFiles: [], codeFiles: [], dryRun: false, keepCaseChanges: false, replaceWith: null,
     });
     expect(parse(saveCmd, ["f.json", "--uuid", "abc", "--no-validate", "--strict", "--dry-run-compile"])).toMatchObject({
       noValidate: true, strict: true, dryRunCompile: true,
@@ -37,6 +37,9 @@ describe("save", () => {
       filePath: null, sqlFiles: ["2=q.sql", "3=r.sql"], codeFiles: ["1=c.js"],
     });
     expect(code(() => parse(saveCmd, ["f.json", "--uid", "x"]))).toBe("UNKNOWN_FLAG");
+    // --replace-with needs no file, and takes none (L11)
+    expect(parse(saveCmd, ["--uuid", "abc", "--replace-with", "s.json"])).toMatchObject({ filePath: null, replaceWith: "s.json" });
+    expect(code(() => parse(saveCmd, ["--uuid", "abc", "--replace-with", "s.json", "--sql-file", "1=q.sql"]))).toBe("INVALID_ARGUMENT");
   });
   test("is a write command (except --dry-run)", () => {
     const writes = saveCmd.writes as (a: unknown) => boolean;

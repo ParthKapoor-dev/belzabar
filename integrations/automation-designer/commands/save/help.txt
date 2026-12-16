@@ -1,4 +1,5 @@
 Usage: wi-impl ad save [FILE] --uuid <UUID> --env <env> [flags]
+       wi-impl ad save --replace-with <SPEC> --uuid <UUID> --env <env> [flags]
 
 Save a JSON overlay onto a method's DRAFT through the V2 route
 (GET /chain/v2 → overlay → POST /chain/v2). A PUBLISHED uuid is switched to
@@ -165,6 +166,24 @@ Flags:
   --uuid <UUID>         Target draft uuid (or its PUBLISHED uuid, or an AD URL). (required)
   --sql-file <N=PATH>   Replace step N's SQL with the file (repeatable).
   --code-file <N=PATH>  Replace step N's custom code with the file (repeatable).
+  --replace-with <SPEC> Replace the draft's whole contract and every step with
+                        a compact spec (the `ad create` format: name?,
+                        category?, summary?, description?, inputs, variables,
+                        outputs, steps; codeFile/sqlFile relative to SPEC).
+                        The method keeps its uuid, category (spec.category
+                        must name it, else AD_SPEC_INVALID) and its name
+                        unless the spec sets one. Every fetched step is
+                        removed and the spec's steps added; inputs /
+                        variables / outputs the spec does not list are
+                        removed. A listed key that exists keeps its uuid
+                        (callers and test cases still resolve) and is reset
+                        to the spec: an attribute the spec leaves out gets
+                        the create default (type STRING, required false, no
+                        description, no default). Runs the same pipeline
+                        (validation, --dry-run, confirmation, verify, test
+                        cases); applied[] lists the generated ops. Takes no
+                        FILE, --sql-file or --code-file (INVALID_ARGUMENT).
+                        Raw V2 steps are refused: use compact steps.
   --dry-run             Plan + validate only; nothing is written. Returns
                         {applied, order, changes, outputsToMethod, valid,
                         validation{errors, warnings}, testValuesAtRisk,
@@ -263,3 +282,4 @@ Examples:
   wi-impl ad save overlay.json --uuid 4a1b2c3d... --env <env> --dry-run --llm
   wi-impl ad save --uuid 4a1b2c3d... --sql-file 3=query.sql --env <env> --yes --llm
   wi-impl ad save overlay.json --uuid 4a1b2c3d... --env <env> --code-file 2=step2.js --strict
+  wi-impl ad save --replace-with spec.json --uuid 4a1b2c3d... --env <env> --dry-run --llm

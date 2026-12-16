@@ -1,0 +1,4 @@
+wi-impl ad reset-draft <uuid> --env <env>  :->  Reset the method's DRAFT to its PUBLISHED copy (the published body saved onto the draft as stored; the draft keeps its uuid, history and field uuids); refused when never published; verified in sync on re-read, test cases put back, compiled cache evicted
+wi-impl ad reset-draft <uuid> --env <env> --dry-run  :->  Write nothing: the logic paths where the draft differs from the published copy, inSync, bodyDiffers, validator findings on the published body
+wi-impl ad reset-draft <uuid> --env <env> --yes --llm  :->  Non-interactive reset (--yes is required in --llm mode)
+wi-impl ad reset-draft <uuid> --env <env> --keep-case-changes  :->  Leave the test cases as the server rewrote them on the save (default: put them back)
