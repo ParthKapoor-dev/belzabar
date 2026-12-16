@@ -22,7 +22,7 @@ export const args = defineArgs({
   command: "wi-impl ad child-info",
   positionals: [
     { name: "category", required: true, missingCode: "MISSING_CATEGORY", missingMessage: "Missing <category> argument." },
-    { name: "method-name", required: true, missingCode: "MISSING_METHOD_NAME", missingMessage: "Missing <method-name> argument." },
+    { name: "method-name" },
   ],
   flags: {
     shape: { type: "boolean" },
@@ -30,13 +30,28 @@ export const args = defineArgs({
   },
 });
 
+/**
+ * `<category> <method-name>`, or both in one argument as a step shows them
+ * (`"Helpers.Legacy exception.raise"`): the category never holds a space.
+ */
+function splitServiceMethod(category: string, methodName: string | undefined): { category: string; methodName: string } {
+  if (methodName !== undefined) return { category, methodName };
+  const m = /^\s*(\S+)\s+(\S.*?)\s*$/.exec(category);
+  if (m) return { category: m[1]!, methodName: m[2]! };
+  throw new CliError(
+    `Missing <method-name> argument. Pass the category and the method as two words (wi-impl ad child-info Helpers.Legacy echo), ` +
+      `or as one quoted argument with a space between them ("Helpers.Legacy echo").`,
+    { code: "MISSING_METHOD_NAME" },
+  );
+}
+
 const command: CommandModule<ChildInfoArgs, ChildInfoPayload> = {
   parseArgs(argv) {
     const { positionals, flags } = args.parse(argv);
     if (flags.all && !flags.shape) {
       throw new CliError("--all only applies with --shape.", { code: "INVALID_ARGUMENT" });
     }
-    return { category: positionals.category, methodName: positionals.methodName, shape: flags.shape, all: flags.all };
+    return { ...splitServiceMethod(positionals.category, positionals.methodName), shape: flags.shape, all: flags.all };
   },
   async execute({ category, methodName, shape, all }) {
     const body = await adApi.fetchChildMethodInfo(category, methodName);

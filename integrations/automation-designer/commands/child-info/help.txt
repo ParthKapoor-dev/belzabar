@@ -1,4 +1,5 @@
 Usage: wi-impl ad child-info <CATEGORY> <METHOD-NAME> [flags]
+       wi-impl ad child-info "<CATEGORY> <METHOD-NAME>" [flags]
 
 Fetch metadata for a method referenced by name from another method's step
 (e.g. when a step calls "Helpers.Legacy.echo" you can look up the child's
@@ -11,6 +12,9 @@ Arguments:
   <CATEGORY>            Service / category name (e.g. Helpers.JSON, db_service).
   <METHOD-NAME>         Method (automation API) name; db_service uses the uri
                         (select, insert, update, delete, modify).
+                        Two arguments, or one quoted argument with the two
+                        words as a step shows them ("Helpers.Legacy exception.raise").
+                        Not dot-joined: a category name itself has dots.
 
 Flags:
   --shape               Only what wiring a step needs: one line per input
@@ -33,5 +37,6 @@ Global Flags:
 
 Examples:
   wi-impl ad child-info Helpers.Legacy echo
+  wi-impl ad child-info "Helpers.Legacy exception.raise" --shape
   wi-impl ad child-info db_service select --shape --llm
   wi-impl ad child-info Helpers.JSON fetchKeyValue --shape

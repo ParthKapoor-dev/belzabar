@@ -189,6 +189,19 @@ describe("ad child-info", () => {
     expect(r.exitCode).not.toBe(0);
   });
 
+  test("J13: category and method in one argument (as a step shows them) = two arguments", async () => {
+    using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
+    const spy = spyOn(adApi, "fetchChildMethodInfo").mockResolvedValue({ inputs: [] });
+    spies.push(spy);
+    const one = await runCommand(childInfoCommand, ["Helpers.Legacy exception.raise"], { env: "t-dev" });
+    expect(one.envelope?.data).toMatchObject({ category: "Helpers.Legacy", methodName: "exception.raise" });
+    await runCommand(childInfoCommand, ["Helpers.Legacy", "exception.raise"], { env: "t-dev" });
+    expect(spy.mock.calls).toEqual([["Helpers.Legacy", "exception.raise"], ["Helpers.Legacy", "exception.raise"]]);
+    const missing = await runCommand(childInfoCommand, ["Helpers.Legacy"], { env: "t-dev" });
+    expect(missing.envelope?.error?.code).toBe("MISSING_METHOD_NAME");
+    expect(missing.envelope?.error?.message).toContain('"Helpers.Legacy echo"');
+  });
+
   test("a real body passes through", async () => {
     using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
     spies.push(spyOn(adApi, "fetchChildMethodInfo").mockResolvedValue({ inputs: [] }));
