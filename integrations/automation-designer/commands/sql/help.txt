@@ -85,6 +85,13 @@ Flags (run):
                       WI_IMPL_SQL_DEFAULT_DB (no built-in name: without them,
                       pass --db; SQL_DEFAULT_DB_NOT_FOUND).
                       selectedBy reports which one was used.
+  --typed             Return values with their JSON types: numbers, booleans,
+                      null, arrays and json/jsonb as JSON (by default every
+                      value is text: count "7", boolean "t"). The statement is
+                      sent wrapped (select to_json(row) from (<statement>) row),
+                      so it must be SELECT / WITH … SELECT / VALUES / TABLE
+                      (else SQL_TYPED_UNSUPPORTED); timestamps come back in ISO
+                      form, an integer beyond 2^53 as exact text. data.typed.
   --raw               Include raw operation metadata and execution response.
 
 Flags (explain):

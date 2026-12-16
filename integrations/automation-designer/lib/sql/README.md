@@ -10,6 +10,7 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
 | `executor.ts` | `sqlDefaultDb`, `resolveSqlDbContext`, `load*Context` (operation + template chain) and `executeSqlReadQuery` / `executeSqlUpdate` / `executeSqlInsert` / `executeSqlModify`. |
 | `payload.ts` | `buildSqlReadPayload`: the template chain with the DB account and query written into its SQL slot. |
 | `read-only.ts` | The client-side gates: read (`checkReadOnlySql`, `assertReadOnlySql`, `splitExplain`, `buildExplainSql`), write (`checkWriteSql`, `assertWriteSql`), `splitSqlStatements` and bind parameters (`findParameterMarker`, `assertNoParameterMarkers`). |
+| `typed.ts` | `sql run --typed`: `buildTypedSql` (the statement wrapped as `select to_json(row) from (<statement>) row`) and `readTypedRows` (the JSON rows parsed back; an integer beyond 2^53 kept as exact text). |
 | `source.ts` | `readSqlSource`: the SQL from the argument, `--file <path>` or stdin (`-`). |
 | `schema.ts` | `sql tables` / `sql describe`: the information_schema queries (names as quoted literals), `parseTableName`, and the row readers. |
 | `selector.ts` | `normalizeSqlDatabases`, `resolveSqlDatabase` (by id or nickname, then the default). |
@@ -47,6 +48,10 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
   `SQL [<query>]:` wrapper and `ERROR:` removed). The raw response repeats that message, with
   the query inside, 4–5 times; the envelope carries the query once (`details.query`; other
   copies become `<query>`) and `details.executionStatus` without the message copies.
+- **Typed reads.** The read operation returns every value as text and no column types. `run
+  --typed` lets the database type them: the statement runs as a subquery of `to_json`, so it
+  must be SELECT / WITH / VALUES / TABLE (`SQL_TYPED_UNSUPPORTED` otherwise); `data.query`
+  stays the statement as given (a failure's `details.sentQuery` is the wrapped text).
 - `insert … RETURNING <col>` returns the generated values.
 - Without a PUBLIC chain category on the env the posted chain cannot run:
   `SQL_NO_EXECUTABLE_CATEGORY`. The lookup has failed once on an env where it worked seconds

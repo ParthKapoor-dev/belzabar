@@ -17,6 +17,7 @@ import {
 import { normalizeSqlDatabases } from "../../lib/sql/selector";
 import { assertNoParameterMarkers, assertReadOnlySql, assertWriteSql, buildExplainSql, checkReadOnlySql, splitSqlStatements } from "../../lib/sql/read-only";
 import { readSqlSource } from "../../lib/sql/source";
+import { buildTypedSql, readTypedRows } from "../../lib/sql/typed";
 import {
   buildDescribeQuery,
   buildSimilarTablesQuery,
@@ -40,6 +41,8 @@ interface SqlArgs {
   explain?: { statement: string; analyze: boolean; buffers: boolean; format: "text" | "json" };
   db?: string;
   raw: boolean;
+  /** run: return numbers, booleans and JSON as JSON types (E5). */
+  typed?: boolean;
   yes?: boolean;
   tui?: SqlTuiArgs;
   /** `tables`: --schema / --like; `describe`: the table (and its schema, from `schema.table`). */
@@ -69,6 +72,8 @@ interface SqlRunData {
   statusCode?: number;
   rows: unknown[];
   rowCount: number;
+  /** --typed: the rows carry JSON types (the statement ran wrapped in to_json). */
+  typed?: true;
   executionTime?: {
     time: number;
     unit: string;
@@ -217,6 +222,8 @@ interface SqlBatchData {
   statementCount: number;
   okCount: number;
   failedCount: number;
+  /** run --typed: the rows carry JSON types. */
+  typed?: true;
   results: SqlBatchResult[];
 }
 
@@ -301,7 +308,7 @@ export const args = defineSubcommands(
     },
     run: {
       positionals: QUERY_POSITIONAL,
-      flags: { ...DB_FLAG, ...RAW_FLAG, ...FILE_FLAG },
+      flags: { ...DB_FLAG, ...RAW_FLAG, ...FILE_FLAG, typed: { type: "boolean" } },
     },
     explain: {
       positionals: QUERY_POSITIONAL,
@@ -445,6 +452,30 @@ async function describeSchema(args: SqlArgs, envDefault: ReturnType<typeof sqlDe
   return ok({ action: "describe", database, selectedBy, schema, table, columns });
 }
 
+/**
+ * One `sql run` statement; with --typed it is sent wrapped in to_json and the
+ * rows are parsed back (E5). `query` stays the statement as given, also in a
+ * failure's details (the wrapped text is `details.sentQuery`).
+ */
+async function executeRead(
+  query: string,
+  database: NormalizedSqlDatabase,
+  context: Awaited<ReturnType<typeof loadSqlExecutionContext>>,
+  args: SqlArgs,
+): ReturnType<typeof executeSqlReadQuery> {
+  if (!args.typed) return executeSqlReadQuery({ query, database, context, raw: args.raw });
+  const sent = buildTypedSql(query);
+  try {
+    const result = await executeSqlReadQuery({ query: sent, database, context, raw: args.raw });
+    return { ...result, query, rows: readTypedRows(result.rows) };
+  } catch (e) {
+    if (e instanceof CliError && e.details && typeof e.details === "object" && "query" in e.details) {
+      throw new CliError(e.message, { code: e.code, details: { ...e.details, query, sentQuery: sent } });
+    }
+    throw e;
+  }
+}
+
 const BATCH = {
   run: { load: loadSqlExecutionContext, execute: executeSqlReadQuery },
   update: { load: loadSqlUpdateContext, execute: executeSqlUpdate },
@@ -479,6 +510,10 @@ async function runSqlBatch(
   const runOne = async (query: string, index: number): Promise<SqlBatchResult> => {
     const sent = action === "run" ? {} : { executedAt: new Date().toISOString() };
     try {
+      if (action === "run") {
+        const { database: _db, query: _q, ...result } = await executeRead(query, database, executionContext, args);
+        return { index, query, ok: true, ...result };
+      }
       const { database: _db, query: _q, ...result } = await BATCH[action].execute({ query, database, context: executionContext, raw: args.raw });
       return { index, query, ok: true, ...sent, ...result };
     } catch (e) {
@@ -522,6 +557,7 @@ async function runSqlBatch(
     statementCount: statements.length,
     okCount: results.length - failed.length,
     failedCount: failed.length,
+    ...(args.typed ? { typed: true as const } : {}),
     results,
   };
   if (failed.length === 0) return ok(data);
@@ -555,9 +591,10 @@ const command: CommandModule<SqlArgs, SqlData> = {
         gateEach(statements, (sql) => {
           assertReadOnlySql(sql);
           assertNoParameterMarkers(sql, "sql run");
+          if (parsed.flags.typed) buildTypedSql(sql);
         });
         const target = statements.length === 1 ? { query: statements[0]! } : { statements };
-        return { action: "run", ...target, db: parsed.flags.db, raw: parsed.flags.raw };
+        return { action: "run", ...target, db: parsed.flags.db, raw: parsed.flags.raw, ...(parsed.flags.typed ? { typed: true } : {}) };
       }
       case "explain": {
         // with --analyze the statement must pass the read-only gate (ANALYZE really executes it);
@@ -643,12 +680,7 @@ const command: CommandModule<SqlArgs, SqlData> = {
         loadSqlExecutionContext(),
       ]);
 
-      const result = await executeSqlReadQuery({
-        query: args.query as string,
-        database: dbContext.resolution.selected,
-        context: executionContext,
-        raw: args.raw,
-      });
+      const result = await executeRead(args.query as string, dbContext.resolution.selected, executionContext, args);
 
       const data: SqlRunData = {
         action: "run",
@@ -659,6 +691,7 @@ const command: CommandModule<SqlArgs, SqlData> = {
         statusCode: result.statusCode,
         rows: result.rows,
         rowCount: result.rowCount,
+        ...(args.typed ? { typed: true as const } : {}),
         executionTime: result.executionTime,
         raw: result.raw,
       };
