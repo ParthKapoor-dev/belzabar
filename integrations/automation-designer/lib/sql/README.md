@@ -11,6 +11,7 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
 | `payload.ts` | `buildSqlReadPayload`: the template chain with the DB account and query written into its SQL slot. |
 | `read-only.ts` | The client-side gates: read (`checkReadOnlySql`, `assertReadOnlySql`, `splitExplain`, `buildExplainSql`), write (`checkWriteSql`, `assertWriteSql`), `splitSqlStatements` and bind parameters (`findParameterMarker`, `assertNoParameterMarkers`). |
 | `typed.ts` | `sql run --typed`: `buildTypedSql` (the statement wrapped as `select to_json(row) from (<statement>) row`) and `readTypedRows` (the JSON rows parsed back; an integer beyond 2^53 kept as exact text). |
+| `spel-render.ts` | `sql explain --param`: `parseSqlParams` and `renderSpel` / `renderSpelOrThrow` (a step's `#{name}`, `#{a.b[0]}` and `#{QUOTE.SQL:name}` blocks rendered locally; any other block is named in `SQL_SPEL_UNRENDERED`). |
 | `source.ts` | `readSqlSource`: the SQL from the argument, `--file <path>` or stdin (`-`). |
 | `schema.ts` | `sql tables` / `sql describe`: the information_schema queries (names as quoted literals), `parseTableName`, and the row readers. |
 | `selector.ts` | `normalizeSqlDatabases`, `resolveSqlDatabase` (by id or nickname, then the default). |
@@ -29,6 +30,10 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
   the server evaluates SpEL, even inside literals, and splices the result into the SQL.
   `EXPLAIN` is judged by its inner statement, so `EXPLAIN ANALYZE DELETE …` is refused; plain
   `EXPLAIN` (no ANALYZE) only plans, so it also takes INSERT / UPDATE / DELETE / MERGE.
+- **Step SQL in explain.** `explain --param name=value` renders a step's blocks before the
+  gates run: `#{name}` as the value's text (the platform splices it), `#{QUOTE.SQL:name}` as a
+  SQL literal (the server binds it as `:name`, proven live). Anything else is refused, named,
+  with `SQL_SPEL_UNRENDERED`; the rendered statement then passes the same gates.
 - **Input and batches.** The SQL comes from the argument, `--file` or stdin. It is split into
   statements at the `;` outside literals and comments (`splitSqlStatements`); every statement
   passes its gate before anything is sent. Several statements run in one call (the database,

@@ -18,6 +18,7 @@ import { normalizeSqlDatabases } from "../../lib/sql/selector";
 import { assertNoParameterMarkers, assertReadOnlySql, assertWriteSql, buildExplainSql, checkReadOnlySql, splitSqlStatements } from "../../lib/sql/read-only";
 import { readSqlSource } from "../../lib/sql/source";
 import { buildTypedSql, readTypedRows } from "../../lib/sql/typed";
+import { parseSqlParams, renderSpelOrThrow, type SpelRender } from "../../lib/sql/spel-render";
 import {
   buildDescribeQuery,
   buildSimilarTablesQuery,
@@ -38,7 +39,7 @@ interface SqlArgs {
   query?: string;
   /** Several `;`-separated statements (from --file, stdin or the argument): run in order, one result each. */
   statements?: string[];
-  explain?: { statement: string; analyze: boolean; buffers: boolean; format: "text" | "json" };
+  explain?: { statement: string; analyze: boolean; buffers: boolean; format: "text" | "json"; rendered?: SpelRender["rendered"] };
   db?: string;
   raw: boolean;
   /** run: return numbers, booleans and JSON as JSON types (E5). */
@@ -91,8 +92,10 @@ interface SqlExplainData {
   selectedBy: SqlDbSelectedBy;
   /** The statement as given. */
   statement: string;
-  /** What was sent: EXPLAIN [(options)] <statement>. */
+  /** What was sent: EXPLAIN [(options)] <statement>, with any `#{…}` rendered from --param. */
   query: string;
+  /** --param: each `#{…}` block and the text put in its place. */
+  rendered?: SpelRender["rendered"];
   analyze: boolean;
   format: "text" | "json";
   /** text: the plan lines; json: the parsed plan. */
@@ -319,6 +322,7 @@ export const args = defineSubcommands(
         analyze: { type: "boolean" },
         buffers: { type: "boolean" },
         format: { type: "enum", values: ["text", "json"], default: "text" },
+        param: { type: "string", repeatable: true },
       },
     },
     update: {
@@ -599,7 +603,10 @@ const command: CommandModule<SqlArgs, SqlData> = {
       case "explain": {
         // with --analyze the statement must pass the read-only gate (ANALYZE really executes it);
         // plain EXPLAIN only plans, so a write is checked on the built EXPLAIN below.
-        const statement = readSqlSource("explain", parsed.positionals.query, parsed.flags.file);
+        const given = readSqlSource("explain", parsed.positionals.query, parsed.flags.file);
+        // a step's `#{…}` blocks are rendered locally from --param (E14); any left is refused.
+        const spel = given.includes("#{") ? renderSpelOrThrow(given, parseSqlParams(parsed.flags.param)) : undefined;
+        const statement = spel ? spel.sql : given;
         if (/^explain\b/i.test(checkReadOnlySql(statement).normalized)) {
           throw new CliError("Pass the statement without EXPLAIN; use --analyze / --buffers / --format for the options.", {
             code: "SQL_EXPLAIN_NESTED",
@@ -610,7 +617,13 @@ const command: CommandModule<SqlArgs, SqlData> = {
         if (f.buffers && !f.analyze) {
           throw new CliError("--buffers needs --analyze (buffer counts come from executing the statement).", { code: "SQL_EXPLAIN_BUFFERS_NEEDS_ANALYZE" });
         }
-        const explain = { statement, analyze: f.analyze, buffers: f.buffers, format: f.format as "text" | "json" };
+        const explain = {
+          statement: given,
+          analyze: f.analyze,
+          buffers: f.buffers,
+          format: f.format as "text" | "json",
+          ...(spel ? { rendered: spel.rendered } : {}),
+        };
         const query = buildExplainSql(statement, explain);
         assertReadOnlySql(query, "sql explain");
         assertNoParameterMarkers(query, "sql explain");
@@ -718,6 +731,7 @@ const command: CommandModule<SqlArgs, SqlData> = {
         selectedBy: dbContext.resolution.selectedBy,
         statement: ex.statement,
         query: result.query,
+        ...(ex.rendered ? { rendered: ex.rendered } : {}),
         analyze: ex.analyze,
         format: ex.format,
         plan,

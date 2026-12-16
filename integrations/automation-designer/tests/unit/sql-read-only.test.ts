@@ -95,12 +95,16 @@ describe("checkReadOnlySql", () => {
 
 describe("sql run parseArgs gate", () => {
   test("refuses SpEL in run and explain before any network call", () => {
-    for (const argv of [["run", "select 1 as x #{'; delete from t'}"], ["explain", "select '#{1+1}'"]]) {
+    // explain renders the simple forms from --param (E14); an expression is named, not sent.
+    for (const [argv, expected] of [
+      [["run", "select 1 as x #{'; delete from t'}"], "SQL_NOT_READ_ONLY"],
+      [["explain", "select '#{1+1}'"], "SQL_SPEL_UNRENDERED"],
+    ] as const) {
       try {
-        sqlCommand.parseArgs?.(argv, {} as any);
+        sqlCommand.parseArgs?.([...argv], {} as any);
         throw new Error("expected refusal");
       } catch (err) {
-        expect((err as CliError).code).toBe("SQL_NOT_READ_ONLY");
+        expect((err as CliError).code).toBe(expected);
       }
     }
   });

@@ -16,6 +16,7 @@ Subcommands:
                       Plain EXPLAIN also takes INSERT/UPDATE/DELETE/MERGE: it only
                       plans them. With --analyze the statement is really executed, so
                       it must pass the same read-only gate as run (DML is refused).
+                      A step's SQL with '#{…}' blocks: render them with --param.
   tables              List the tables and views (schema, name, type), system schemas
                       left out. --schema <S> for one schema, --like <PART> to filter
                       names (ILIKE; without '%' it means "contains").
@@ -100,6 +101,18 @@ Flags (explain):
                       counts and timings (timing {planningMs, executionMs}).
   --buffers           Add buffer usage (needs --analyze).
   --format <FMT>      text (default; plan = lines) | json (plan = parsed JSON).
+  --param <N=V>       (repeatable) Render a step's SpEL blocks locally before
+                      planning: #{N} / #{N.a[0]} become V's text, and
+                      #{QUOTE.SQL:N} (a bind parameter on the server) a SQL
+                      literal ('O''Brien', 5, true, NULL). V is JSON when it
+                      parses (5, true, null, [1,2], "5" for the text 5), else
+                      text; a list or object renders as its JSON. A block it
+                      cannot render (a method call or operator, a missing
+                      --param) is not guessed: SQL_SPEL_UNRENDERED names each
+                      one. data.rendered lists [{placeholder, as}]; data.query
+                      is what was sent. The server binds QUOTE.SQL values with
+                      their type, so a plan that depends on a column type
+                      can differ slightly from the literal's.
   --db <NAME|ID>      Database nickname or ID (same default resolution as run).
   --raw               Include raw operation metadata and execution response.
 
@@ -159,6 +172,8 @@ Examples:
   wi-impl ad sql update --file fix.sql --db WRITE_DB --env <env> --yes
   wi-impl ad sql explain "select * from users where email = 'x'" --analyze --db QA_DB
   wi-impl ad sql explain "UPDATE users SET status = 'x' WHERE id = 1" --db QA_DB
+  wi-impl ad sql explain --file step3.sql --param studentId=5 --param 'status="A"' --db QA_DB
+  wi-impl ad sql run "select count(*), true, '{\"a\":1}'::jsonb" --typed --db QA_DB
   wi-impl ad sql tables --like user --db QA_DB
   wi-impl ad sql describe public.users --db QA_DB
   wi-impl ad sql update "UPDATE users SET status = 'active' WHERE id = 1" --db WRITE_DB --env <env>
