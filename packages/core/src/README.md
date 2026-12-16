@@ -58,7 +58,8 @@ wi-impl <token> [args]
   └─ --help / no args / --help-full / --version → runner output
 ```
 
-- **Global flags** (`parseGlobalFlags`): `--llm`, `--human`, `-v/--verbose`, `-e/--env <n>`, `--env=<n>`.
+- **Global flags** (`parseGlobalFlags`): `--llm`, `--human`, `-v/--verbose`, `-e/--env <n>`, `--env=<n>`,
+  `--select <path>` / `--select=<path>`.
   Without `--llm`/`--human` the output mode is `llm` inside an agent session (`inAgentSession`:
   `WI_IMPL_AGENT=1` or `CLAUDECODE=1`), else `human`; both flags → `INVALID_ARGS`. A command whose output is the value itself (`humanByDefault`, e.g. `config token`) keeps `human` unless `--llm` is explicit. Parsing stops at `--`. Duplicate or conflicting `--env` → `INVALID_ARGS`. A `-v` after the
   command name goes to the command when it declares `--verbose` (or `ownsFlags`); otherwise it
@@ -68,6 +69,13 @@ wi-impl <token> [args]
   binary print the same thing; a command's `helpFor(help, args)` may narrow it to the
   subcommand asked about (`ad sql update --help`). Print outcomes are ANSI-stripped off a TTY or under `NO_COLOR`,
   even with `FORCE_COLOR`.
+- **`--select <path>`** (`output/select.ts`, applied by `withSelect` after dispatch, so every
+  command has it): implies `--llm` (`--human` with it → `INVALID_ARGS`) and prints one value of
+  the envelope instead of it: a string raw, anything else as 2-space JSON; `length` of an array
+  or string, `[n]` / `[-1]` indexes. `ok:false` → `error: <code>: <message>` (and `details:`) on
+  stderr, nothing on stdout, the command's non-zero exit; an `error.*` path still prints that
+  value. A path that is not there → `SELECT_PATH_NOT_FOUND` on stderr (naming the keys where it
+  stopped), exit 1. `meta.warnings` go to stderr as `warning:` lines.
 - **`--help-full [<namespace>] [--index]`** is handled only as the first token after the global
   flags; with `--llm` it is a `wi-impl.help` envelope `{data: {text}}`.
 - **Unknown commands and flags.** `options.unknownHint()` (the CLI's "newer wi-impl may have it:

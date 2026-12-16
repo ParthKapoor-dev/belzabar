@@ -13,6 +13,7 @@ import { ui as theme, symbols, wordmark } from "./theme";
 import { verboseEnabled, vlog } from "./verbose";
 import { ENVELOPE_VERSION } from "./envelope";
 import { declaresFlag, type AnyArgsDef } from "./args";
+import { parseSelectPath, selectFromEnvelope, type Selection } from "./output/select";
 
 interface NamespaceDefinition {
   name: string;
@@ -166,6 +167,8 @@ interface GlobalFlags {
   /** Every `-v/--verbose` removed, with its position — handed back to commands that own the flag. */
   verboseTokens: VerboseToken[];
   envName: string | null;
+  /** `--select <path>`: print only that value of the envelope (implies `--llm`). */
+  select: string | null;
   error: { code: string; message: string } | null;
 }
 
@@ -173,8 +176,9 @@ const VERBOSE_TOKENS = new Set(["-v", "--verbose"]);
 
 /**
  * Pure parser for the global flags `--llm`, `--human`, `-v/--verbose`, `-e/--env <name>`,
- * `--env=<name>`, `-e=<name>`. `defaultMode` is the output without `--llm`/`--human` (the
- * runner passes "llm" inside an agent session); both flags together are an error.
+ * `--env=<name>`, `-e=<name>`, `--select <path>` / `--select=<path>`. `defaultMode` is the
+ * output without `--llm`/`--human` (the runner passes "llm" inside an agent session); both
+ * flags together are an error. `--select` implies `--llm` (with `--human` it is an error).
  * Parsing stops at `--`: everything after it (including a literal `--llm` or
  * `-v`) is left for the command. A missing value, or `--env` given more than
  * once, is an error.
@@ -184,6 +188,7 @@ export function parseGlobalFlags(argv: string[], defaultMode: "human" | "llm" = 
   const verboseTokens: VerboseToken[] = [];
   let explicitMode: "human" | "llm" | null = null;
   let envName: string | null = null;
+  let select: string | null = null;
   let error: GlobalFlags["error"] = null;
   const setError = (code: string, message: string) => { if (!error) error = { code, message }; };
   const setEnv = (value: string, flag: string) => {
@@ -222,6 +227,22 @@ export function parseGlobalFlags(argv: string[], defaultMode: "human" | "llm" = 
       i++;
       continue;
     }
+    if (a === "--select" || a.startsWith("--select=")) {
+      const inline = a.startsWith("--select=");
+      const value = inline ? a.slice("--select=".length) : argv[i + 1];
+      if (!inline) i++;
+      if (value === undefined || value === "" || (!inline && (value === "--" || value.startsWith("-")))) {
+        setError("INVALID_ARGS", "--select requires a path (e.g. --select data.rows).");
+        if (!inline && value !== undefined) i--;
+        continue;
+      }
+      if (select !== null) setError("INVALID_ARGS", "--select given more than once.");
+      else if (!parseSelectPath(value)) {
+        setError("INVALID_ARGS", `--select: bad path '${value}' (dot-separated keys with [n] indexes, e.g. data.steps[0].sql).`);
+      }
+      select = value;
+      continue;
+    }
     const eq = a.startsWith("--env=") ? "--env=" : a.startsWith("-e=") ? "-e=" : null;
     if (eq) {
       const value = a.slice(eq.length);
@@ -235,6 +256,10 @@ export function parseGlobalFlags(argv: string[], defaultMode: "human" | "llm" = 
     args.push(a);
   }
 
+  if (select !== null) {
+    if (explicitMode === "human") setError("INVALID_ARGS", "--select prints a value of the JSON envelope: it cannot be combined with --human.");
+    explicitMode = "llm";
+  }
   const outputMode = explicitMode ?? defaultMode;
   return {
     args,
@@ -243,6 +268,7 @@ export function parseGlobalFlags(argv: string[], defaultMode: "human" | "llm" = 
     verbose: verboseTokens.length > 0,
     verboseTokens,
     envName,
+    select,
     error,
   };
 }
@@ -256,6 +282,8 @@ interface GlobalContext {
   verboseTokens: VerboseToken[];
   /** WI_IMPL_VERBOSE as it was before the global flags were applied. */
   verboseEnvBefore: string | undefined;
+  /** `--select <path>`, or null. */
+  select: string | null;
   /** No usable default env: the default (WI_IMPL_ENV / config.json `defaultEnv`) is not configured, or none is selected. */
   defaultEnvError: { code: string; message: string } | null;
   startedAt: number;
@@ -359,6 +387,7 @@ export function resolveGlobalFlags(argv: string[]): {
       verboseTokens: parsed.verboseTokens,
       verboseEnvBefore,
       defaultEnvError,
+      select: parsed.select,
       startedAt,
     },
   };
@@ -378,6 +407,8 @@ export type RunOutcome =
       outputMode: "human" | "llm";
       envelope: CommandEnvelope;
       presenter?: (envelope: CommandEnvelope<unknown>, ui: HumanPresenterHelpers) => void;
+      /** `--select`: printed instead of the envelope (see `withSelect`). */
+      selection?: Selection;
     }
   | { kind: "print"; exitCode: number; print: () => void; unknown?: true };
 
@@ -419,7 +450,12 @@ export function renderOutcome(outcome: RunOutcome): void {
     }
     return;
   }
-  const { outputMode, envelope, presenter } = outcome;
+  const { outputMode, envelope, presenter, selection } = outcome;
+  if (selection) {
+    for (const line of selection.err) printErr(line);
+    if (selection.out !== null) console.log(selection.out);
+    return;
+  }
   if (outputMode === "llm") {
     renderLLM(envelope);
   } else {
@@ -428,6 +464,17 @@ export function renderOutcome(outcome: RunOutcome): void {
 }
 
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
+/**
+ * Apply the global `--select <path>` to an envelope outcome: the selected value
+ * (or the error) replaces the envelope, with its exit code. Print outcomes are unchanged.
+ * @internal — exported for core/testing.
+ */
+export function withSelect(outcome: RunOutcome, select: string | null): RunOutcome {
+  if (select === null || outcome.kind !== "envelope") return outcome;
+  const selection = selectFromEnvelope(outcome.envelope, select, outcome.exitCode);
+  return { ...outcome, exitCode: selection.exitCode, selection };
+}
+
 function stripAnsi(s: string): string {
   return s.replace(ANSI_RE, "");
 }
@@ -713,7 +760,7 @@ export async function runNamespacedCli(
   options: NamespacedCliOptions
 ): Promise<void> {
   installStdioGuard();
-  await finishOutcome(withUnknownHint(await dispatchNamespaced(argv.slice(2), options), options.unknownHint));
+  await finishOutcome(await dispatchNamespaced(argv.slice(2), options));
 }
 
 /** `wi-impl 0.1.0 (abc1234)` */
@@ -738,7 +785,15 @@ export async function dispatchNamespaced(
   argv: string[],
   options: NamespacedCliOptions
 ): Promise<RunOutcome> {
-  const { args, outputMode, envError, envName, globals } = resolveGlobalFlags(argv);
+  const resolved = resolveGlobalFlags(argv);
+  const outcome = withUnknownHint(await dispatchResolved(resolved, options), options.unknownHint);
+  return withSelect(outcome, resolved.globals.select);
+}
+
+async function dispatchResolved(
+  { args, outputMode, envError, envName, globals }: ReturnType<typeof resolveGlobalFlags>,
+  options: NamespacedCliOptions
+): Promise<RunOutcome> {
   const startedAt = globals.startedAt;
 
   vlog("wi-impl start", {
@@ -772,6 +827,7 @@ export async function dispatchNamespaced(
     console.log(`  ${theme.accent("--llm")}           ${theme.faint("structured JSON output (the default inside an agent session)")}`);
     console.log(`  ${theme.accent("--human")}         ${theme.faint("readable output, also inside an agent session")}`);
     console.log(`  ${theme.accent("-e, --env <n>")}   ${theme.faint("run against a specific environment (required for writes)")}`);
+    console.log(`  ${theme.accent("--select <path>")} ${theme.faint("print one value of the JSON result (data.rows, data.steps[0].sql, data.rows.length); a failure prints its error to stderr and exits 1")}`);
     if (options.build) console.log(`  ${theme.accent("--version")}       ${theme.faint("print the version and build SHA")}`);
     if (options.helpFull) console.log(`  ${theme.accent("--help-full")}     ${theme.faint("every command variant; [<module>] for one module, [--index] one line per command")}`);
     console.log();

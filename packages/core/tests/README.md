@@ -13,7 +13,7 @@ Unit tests for `@belzabar/core`. Run with `bun test packages/core` (or `bun run 
 | `runner-envelope.test.ts` | Envelope naming and version, human output, global-flag contract (in-process) |
 | `cache.test.ts`, `swr.test.ts`, `finder-index.test.ts` | Env-scoped cache, refresh locks and re-run command, finder index store |
 | `confirm.test.ts` | `confirmWrite`, `logWriteIntent` |
-| `guards-search.test.ts`, `json-input.test.ts`, `output-fields.test.ts` | Value guards and fuzzy search, JSON input errors, `--fields` |
+| `guards-search.test.ts`, `json-input.test.ts`, `output-fields.test.ts`, `output-select.test.ts` | Value guards and fuzzy search, JSON input errors, `--fields`, the global `--select` |
 | `platform-ids.test.ts`, `platform-entities.test.ts`, `platform-entity-cache.test.ts`, `platform-server-cache.test.ts` | `resolveMethodRef` and id guards; the raw-entity not-found rule; evicting another env's entity cache; repeated server cache clears |
 | `testing-helpers.test.ts` | `@belzabar/core/testing` itself, including `apiFetch`/login end to end with no network |
 | `fixtures/runner-harness.ts` | A tiny CLI with fake commands, spawned by `runner.test.ts` |

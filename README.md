@@ -237,7 +237,11 @@ readable view, `WI_IMPL_AGENT=0` turns the detection off). stdout is then exactl
 ```
 
 On failure `ok` is `false` and `error.code` says what went wrong (for example
-`ENV_REQUIRED_FOR_WRITE` or `AD_VERSION_CONFLICT`). In `--llm` mode wi-impl never prompts, so writes
+`ENV_REQUIRED_FOR_WRITE` or `AD_VERSION_CONFLICT`). To get one value instead of the whole object, add
+`--select <path>` to any command: `--select data.rows`, `--select data.steps[0].sql`,
+`--select data.rows.length` print just that (a string as plain text, anything else as JSON). When the
+command fails, `--select` prints `error: <code>: <message>` to stderr, prints nothing on stdout
+and exits non-zero; a missing path exits 1 and names the keys that are there. In `--llm` mode wi-impl never prompts, so writes
 also need `--yes`. When installing wi-impl for an agent, use `--no-setup` and let a person run
 `wi-impl onboard` once.
 
@@ -277,8 +281,8 @@ first run after the update renames the binary to `wi-impl` and moves `~/.belz` t
 configured environment. **Writes name their environment:** with `--env`, or, at a terminal,
 by picking it from a prompt that preselects the default. Agents and scripts must pass `--env`.
 
-**Global flags:** `--env <name>`, `--llm`, `--human`, `-v`/`--verbose`, `--version`, `-h`/`--help`,
-`--help-full`.
+**Global flags:** `--env <name>`, `--llm`, `--human`, `--select <path>`, `-v`/`--verbose`, `--version`,
+`-h`/`--help`, `--help-full`.
 
 wi-impl reads only `WI_IMPL_*` environment variables (plus Claude Code's `CLAUDECODE`) and ignores `.env`
 files in the current directory. An unknown command or flag mentions `wi-impl update` when a newer

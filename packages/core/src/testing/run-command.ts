@@ -4,7 +4,7 @@
 //   const r = await runCommand(showCommand, ["abc123"], { env: "t-dev" });
 //   r.envelope?.ok; r.exitCode; r.stdout; r.stderr;
 //
-// Global flags (--llm, --env, -v) go through the same parser as the binary.
+// Global flags (--llm, --env, -v, --select) go through the same parser as the binary.
 // `llm` defaults to true. process.exit is trapped for the duration of the run
 // (a command calling it gets an error envelope instead of killing the test).
 
@@ -17,6 +17,7 @@ import {
   globalErrorOutcome,
   renderOutcome,
   resolveGlobalFlags,
+  withSelect,
   type NamespacedCliOptions,
   type RunOutcome,
 } from "../runner";
@@ -141,11 +142,12 @@ export function runCommand(
   return exclusive(() =>
     captured(async () => {
       const { args, outputMode, envError, globals } = resolveGlobalFlags(withGlobalArgs(argv, opts));
-      if (envError) return globalErrorOutcome(binaryName, outputMode, envError, globals.startedAt);
-      return dispatchCommand([name, ...args], { [name]: module }, outputMode, binaryName, opts.helpResolver, {
+      if (envError) return withSelect(globalErrorOutcome(binaryName, outputMode, envError, globals.startedAt), globals.select);
+      const outcome = await dispatchCommand([name, ...args], { [name]: module }, outputMode, binaryName, opts.helpResolver, {
         globals,
         base: -1,
       });
+      return withSelect(outcome, globals.select);
     })
   );
 }
