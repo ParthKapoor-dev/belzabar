@@ -19,6 +19,7 @@ whole command set. Run with `bun test apps/cli` or `bun run check`.
 | `legacy-names.test.ts` | The one-time move of a pre-rename install: `belz` → `wi-impl` + alias (Linux/macOS symlink, Windows `belz.cmd`), `~/.belz` → `~/.wi-impl` + link, and every skip case |
 | `onboard.test.ts` | A failed step → `ONBOARD_INCOMPLETE` (exit 1); Ctrl-C (`USER_ABORT`) ends the flow |
 | `cache-command.test.ts`, `cache-prune-local.test.ts` | `wi-impl cache` invalidate body and guards, `--repeat`; `prune-local` |
+| `envs-command.test.ts` | `wi-impl envs` with nothing configured: `configPath`, a warning naming the file read and `WI_IMPL_HOME`; the same hint on `ENV_NOT_SELECTED` / `INVALID_ENV` |
 | `file-command.test.ts` | `wi-impl file get`: link / hash parsing, download with the session, env mismatch, `--force`, 404 |
 | `setup-config-exec.test.ts` | `setup` merges and stores explicit password encodings; `config token` re-logs in on expiry or `--refresh` |
 | `update-paths.test.ts` | `wi-impl update` never discards local work and installs to the recorded dir |

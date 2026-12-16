@@ -10,7 +10,7 @@ needs beyond it.
 | `registry.ts` | Static, sorted registry of the folders below (help/desc imported as text so the binary embeds them) |
 | `cache/` | `wi-impl cache`: invalidate server-side cache entries; `prune-local` for stale local cache files |
 | `config/` | `wi-impl config get \| token \| edit` (passthrough: routes its own subcommands; spec in `args.ts`, shared summary in `summary.ts`, also used by `setup`) |
-| `envs/` | `wi-impl envs`: list configured environments and the active one |
+| `envs/` | `wi-impl envs`: list configured environments and the active one, and the config.json read (an empty list warns with that path and `WI_IMPL_HOME`) |
 | `file/` | `wi-impl file get`: download a file a method generated (file-preview or /rest/api/files link) with the session |
 | `onboard/` | `wi-impl onboard`: guided first run (the credentials step) |
 | `setup/` | `wi-impl setup`: write or merge environments into config.json |

@@ -184,10 +184,20 @@ export function reloadConfig(): void {
 }
 
 /** ENV_NOT_SELECTED: no --env, no WI_IMPL_ENV, no `defaultEnv`, and not exactly one configured env. */
+/**
+ * Where wi-impl looked for environments, and how to point it elsewhere: an agent sandbox with its
+ * own HOME reads an empty `~/.wi-impl` unless WI_IMPL_HOME names the real one.
+ */
+export function noEnvsHint(): string {
+  const how = trustedBelzEnv().WI_IMPL_HOME ? "set by WI_IMPL_HOME" : `WI_IMPL_HOME unset, so ~/.wi-impl with HOME=${homedir()}`;
+  return `wi-impl read ${CONFIG_FILE_PATH} (${how}). If your config lives elsewhere (e.g. HOME differs in a sandbox), ` +
+    `export WI_IMPL_HOME=<dir holding config.json>.`;
+}
+
 export function noEnvSelectedError(): CliError {
   const names = Object.keys(environments);
   const message = names.length === 0
-    ? `No environments configured. Add one with 'wi-impl config' (or 'wi-impl setup'), then pass --env <name>.`
+    ? `No environments configured. ${noEnvsHint()} Otherwise add one with 'wi-impl config' (or 'wi-impl setup'), then pass --env <name>.`
     : `No environment selected. Pass --env <name>, set WI_IMPL_ENV, or set "defaultEnv" in ${CONFIG_FILE_PATH}. ` +
       `Configured: ${names.join(", ")}`;
   return new CliError(message, { code: "ENV_NOT_SELECTED", details: { available: names } });
@@ -224,7 +234,8 @@ export const Config = {
    */
   setActiveEnv(name: string): void {
     if (!environments[name]) {
-      throw new CliError(`Unknown environment: ${name}. Available: ${Object.keys(environments).join(", ")}`, {
+      const names = Object.keys(environments);
+      throw new CliError(`Unknown environment: ${name}. ${names.length ? `Available: ${names.join(", ")}` : `No environments configured. ${noEnvsHint()}`}`, {
         code: "INVALID_ENV",
         details: { env: name },
       });

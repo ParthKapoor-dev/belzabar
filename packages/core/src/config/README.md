@@ -48,7 +48,9 @@ environment and its credentials.
 `--env` (runner → `Config.setActiveEnv`) > `WI_IMPL_ENV` > `defaultEnv` > the only configured env.
 There is no built-in env. With several envs and no default, `Config.envSource` is `"none"` and
 env-aware commands fail with `ENV_NOT_SELECTED` (listing the configured envs); an unknown name
-fails with `INVALID_ENV`.
+fails with `INVALID_ENV`. With no env configured at all, both messages (and `wi-impl envs`'s
+warning) carry `noEnvsHint()`: the config.json that was read and that `WI_IMPL_HOME` points
+wi-impl at another one (a sandboxed agent's HOME holds no config).
 
 `Config` members: `activeEnv` (never throws), `setActiveEnv`, `resetActiveEnv`,
 `defaultEnvName`, `envSource` (`flag` | `WI_IMPL_ENV` | `config` | `only` | `none`),

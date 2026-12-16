@@ -1,4 +1,4 @@
-import { Config } from "@belzabar/core";
+import { CONFIG_FILE_PATH, Config, noEnvsHint } from "@belzabar/core";
 import { defineArgs, ok, type CommandModule } from "@belzabar/core";
 
 interface EnvRow {
@@ -12,6 +12,8 @@ interface EnvsData {
   /** Active env name; null when no env is selected (no --env / WI_IMPL_ENV / defaultEnv, several envs). */
   active: string | null;
   envs: EnvRow[];
+  /** The config.json that was read (WI_IMPL_HOME, else ~/.wi-impl). */
+  configPath: string;
 }
 
 export const args = defineArgs({ command: "wi-impl envs" });
@@ -21,8 +23,10 @@ const command: CommandModule<undefined, EnvsData> = {
     args.parse(argv);
     return undefined;
   },
-  async execute() {
+  async execute(_args, context) {
     const envs = Config.getAllEnvs();
+    // An empty list usually means the wrong home was read (a sandboxed HOME), not "no envs".
+    if (Object.keys(envs).length === 0) context.warn(`No environments configured. ${noEnvsHint()}`);
     const selected = Config.envSource !== "none";
     const active = Config.activeEnv;
     const rows = Object.values(envs).map((env) => ({
@@ -35,11 +39,13 @@ const command: CommandModule<undefined, EnvsData> = {
     return ok({
       active: selected ? active.name : null,
       envs: rows,
+      configPath: CONFIG_FILE_PATH,
     });
   },
   presentHuman(envelope, ui) {
     if (!envelope.ok) return;
     const data = envelope.data as EnvsData;
+    if (data.envs.length === 0) return; // the warning names the file read and WI_IMPL_HOME
     ui.text("Available Environments:");
     ui.table(
       ["Environment", "Project", "Base URL", "Status"],

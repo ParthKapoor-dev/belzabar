@@ -6,6 +6,12 @@ meta.env. With several environments and no default, none is active
 (active: null) and env-aware commands fail with ENV_NOT_SELECTED until you
 pass --env. Use --env <name> to choose the environment for any command.
 
+data: {active, envs: [{name, project, baseUrl, active}], configPath}.
+configPath is the config.json that was read: $WI_IMPL_HOME/config.json, else
+~/.wi-impl/config.json. An empty list warns (meta.warnings) with that path:
+when HOME differs (an agent sandbox), export WI_IMPL_HOME=<dir holding
+config.json> instead of prefixing every call with HOME=….
+
 Flags:
   --help, -h          Show this help message.
 
