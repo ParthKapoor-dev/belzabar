@@ -56,6 +56,10 @@ Arguments:
                               nor between db_service and another service.
                             {"op":"set-input"|"set-variable"|"set-output", "key":K,
                              type?, required?, description?, default?}   (upsert)
+                              On an existing key only the fields given
+                              change: an omitted `required` (or type,
+                              default…) keeps its stored value, so making a
+                              required input optional needs "required": false.
                             {"op":"remove-input"|"remove-variable"|"remove-output", "key":K}
                               A method output stored without a key (older
                               methods; every run fails "key is null") is

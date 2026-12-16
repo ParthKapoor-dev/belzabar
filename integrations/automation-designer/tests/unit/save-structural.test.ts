@@ -365,6 +365,13 @@ describe("method inputs / variables / outputs", () => {
     expect(p.structural!.touched).toEqual(["inputs[0]", "inputs[2]", "variables[0]", "outputs[0]"]);
   });
 
+  test("set-input on an existing key keeps an omitted `required` (as ad save --help says); required: false clears it", () => {
+    const live = real(U);
+    live.inputs![0]!.required = true;
+    expect(plan(live, [{ op: "set-input", key: "code", description: "d" }]).body.inputs![0]!.required).toBe(true);
+    expect(plan(live, [{ op: "set-input", key: "code", required: false }]).body.inputs![0]!.required).toBe(false);
+  });
+
   test("refusals: testValue and a variable's BASE_64 (dropped by the server), a missing key, unknown field", () => {
     const live = real(U);
     expect(code(() => plan(live, [{ op: "set-input", key: "code", testValue: "x" }]))).toBe("AD_OVERLAY_NOT_APPLIED");
