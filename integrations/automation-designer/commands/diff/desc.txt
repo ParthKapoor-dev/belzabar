@@ -5,3 +5,4 @@ wi-impl ad diff <uuid> --from <N> --to <M> --no-editor  :->  Headless: write bot
 wi-impl ad diff <uuid> --cross-env --from-env <X> --to-env <Y> --no-editor  :->  Headless cross-env compare for scripts and agents (no editor; read data.changed / data.differences)
 wi-impl ad diff <uuid> --from <N> --to <M> --raw  :->  Write the full parsed method to the files instead of the semantic view
 wi-impl ad diff <uuid> --from <N> --to <M> --editor <cmd>  :->  Use another editor binary (invoked with zed's two-file diff flag)
+wi-impl ad diff <uuidA> <uuidB> --step <nA>[:<nB>]  :->  Compare one step of two methods (or two steps of one): line diff of the decoded SQL / code / SpEL (data.step.textDiff, sameBody) plus the step's other logic (data.differences)

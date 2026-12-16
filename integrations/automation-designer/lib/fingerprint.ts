@@ -87,6 +87,20 @@ function semanticStep(s: ParsedStep): unknown {
   return base;
 }
 
+/** One step's logic view (semanticStep without its position and description), to compare steps of two methods. */
+export function stepLogicView(s: ParsedStep): Record<string, unknown> {
+  const { o: _o, desc: _desc, ...logic } = semanticStep(s) as Record<string, unknown>;
+  return logic;
+}
+
+/** A step's decoded body text (SQL, code, SpEL expression), or null for other kinds. */
+export function stepBodyText(s: ParsedStep): string | null {
+  if (s.kind === "SQL") return s.sql;
+  if (s.kind === "CUSTOM_CODE") return s.source;
+  if (s.kind === "SPEL_ECHO") return s.expression ?? "";
+  return null;
+}
+
 // ─── Wire projection ────────────────────────────────────────────
 //
 // The hydrated model is lossy: it has no step-output fieldCode /

@@ -7,22 +7,27 @@ import {
   adApi,
   type MethodVersionSummary,
 } from "../../lib/api/index";
-import { diffPaths, methodDiffView, parseVersionBody } from "../../lib/fingerprint";
+import { diffPaths, methodDiffView, parseVersionBody, stepBodyText, stepLogicView } from "../../lib/fingerprint";
+import { lineDiff } from "../../lib/text-diff";
 import { getVersionOf } from "../../lib/history";
 import { fetchViewMethod } from "../../lib/view-fetch";
 import { resolveMethodRef } from "@belzabar/core/platform";
 import { traceEnvFamily } from "../../lib/trace";
-import type { HydratedMethod } from "../../lib/types/common";
+import type { HydratedMethod, ParsedStep } from "../../lib/types/common";
 import {
   loadOrBuildMethodFinderIndex,
   type MethodFinderMethod,
 } from "../../lib/method-finder";
 
-type Mode = "history" | "cross-env";
+type Mode = "history" | "cross-env" | "step";
 
 interface DiffArgs {
   mode: Mode;
   uuid?: string;
+  /** Step mode: the second method (default: the same one). */
+  other?: string;
+  /** Step mode (`--step <nA>[:<nB>]`): the step of each side, by order index. */
+  step?: { left: number; right: number };
   from?: number;
   to?: number;
   fromEnv?: string;
@@ -55,12 +60,33 @@ interface DiffData {
   changed: boolean;
   /** JSON paths (in the semantic view) that differ, capped at 200. */
   differences: string[];
+  /** Step mode: the two steps compared and their body text diff. */
+  step?: StepDiff;
+}
+
+interface StepSide {
+  uuid: string;
+  name: string;
+  state: string;
+  step: number;
+  kind: string;
+  description: string;
+}
+
+interface StepDiff {
+  left: StepSide;
+  right: StepSide;
+  /** Both steps have a body text (SQL, code or SpEL expression) and it is identical. */
+  sameBody: boolean;
+  /** Unified-diff hunks from the left body to the right ([] when equal or no body). */
+  textDiff: string[];
 }
 
 export const args = defineArgs({
   command: "wi-impl ad diff",
-  positionals: [{ name: "uuid" }],
+  positionals: [{ name: "uuid" }, { name: "other" }],
   flags: {
+    step: { type: "string" },
     "cross-env": { type: "boolean" },
     from: { type: "number", integer: true, min: 1 },
     to: { type: "number", integer: true, min: 1 },
@@ -76,10 +102,20 @@ export const args = defineArgs({
 const command: CommandModule<DiffArgs, DiffData> = {
   parseArgs(argv) {
     const { positionals, flags } = args.parse(argv);
-    const mode: Mode = flags.crossEnv || flags.fromEnv || flags.toEnv ? "cross-env" : "history";
+    const step = flags.step !== undefined ? parseStepPair(flags.step) : undefined;
+    if (step && (flags.crossEnv || flags.fromEnv || flags.toEnv || flags.from != null || flags.to != null)) {
+      throw new CliError("--step compares a step of two methods on the current env; it does not take --from/--to or --cross-env/--from-env/--to-env.", {
+        code: "INVALID_ARGS",
+      });
+    }
+    if (positionals.other && !step) {
+      throw new CliError("Two uuids compare one step of each: pass --step <nA>[:<nB>].", { code: "MISSING_STEP" });
+    }
+    const mode: Mode = step ? "step" : flags.crossEnv || flags.fromEnv || flags.toEnv ? "cross-env" : "history";
     return {
       mode,
       uuid: positionals.uuid,
+      ...(step ? { step, ...(positionals.other ? { other: positionals.other } : {}) } : {}),
       from: flags.from,
       to: flags.to,
       fromEnv: flags.fromEnv,
@@ -91,6 +127,10 @@ const command: CommandModule<DiffArgs, DiffData> = {
   },
 
   async execute(args, context) {
+    if (args.mode === "step") {
+      if (!args.uuid) throw new CliError("--step needs the method uuid(s): wi-impl ad diff <uuidA> [<uuidB>] --step <nA>[:<nB>].", { code: "MISSING_UUID" });
+      return executeStepDiff({ ...args, uuid: resolveMethodRef(args.uuid), step: args.step! }, context);
+    }
     if (context.outputMode === "llm") {
       if (!args.uuid) {
         throw new CliError("UUID is required in --llm mode.", { code: "MISSING_UUID" });
@@ -123,6 +163,23 @@ const command: CommandModule<DiffArgs, DiffData> = {
   presentHuman(envelope, ui) {
     if (!envelope.ok) return;
     const data = envelope.data as DiffData;
+    if (data.step) {
+      const side = (s: StepSide) => `${s.name} (${s.state}) step ${s.step} [${s.kind}] ${s.description}`.trim();
+      ui.table(
+        ["Side", "Step", "File"],
+        [
+          ["left", side(data.step.left), data.left.path],
+          ["right", side(data.step.right), data.right.path],
+        ],
+      );
+      if (!data.changed) ui.success("The two steps' logic is identical.");
+      else {
+        ui.warn(data.step.sameBody ? "Same body text; other step settings differ:" : `${data.differences.length} difference(s) in the step's logic view:`);
+        for (const p of data.differences.slice(0, 30)) ui.text(`  ${p}`);
+        if (data.step.textDiff.length > 0) ui.text(data.step.textDiff.join("\n"));
+      }
+      return;
+    }
     ui.success(
       data.editor
         ? `Opened ${data.editor} --diff for ${data.uuid.slice(0, 8)}…`
@@ -307,6 +364,95 @@ async function writeSides(
   ]);
   const differences = diffPaths(lv, rv);
   return { changed: differences.length > 0, differences };
+}
+
+// ─── step mode ─────────────────────────────────────────────────────────────
+// one step of each of two methods (or two steps of one method) on the current
+// env, read fresh on V2 as cross-env mode does: the decoded SQL / code / SpEL
+// as a line diff, plus the step's other logic (call, mappings, outputs,
+// conditions) on the semantic view.
+
+/** `--step 3` (both sides) or `--step 3:4`. */
+function parseStepPair(text: string): { left: number; right: number } {
+  const m = /^\s*(\d+)\s*(?::\s*(\d+)\s*)?$/.exec(text);
+  const left = m ? Number(m[1]) : 0;
+  const right = m?.[2] !== undefined ? Number(m[2]) : left;
+  if (left < 1 || right < 1) {
+    throw new CliError(`--step '${text}' is not <n> or <nA>:<nB> (step numbers from 1, as in ad show).`, { code: "INVALID_STEP" });
+  }
+  return { left, right };
+}
+
+function stepOf(m: HydratedMethod, n: number): ParsedStep {
+  const steps = [...m.parsedSteps].sort((a, b) => a.orderIndex - b.orderIndex);
+  const s = steps.find((x) => x.orderIndex === n);
+  if (!s) {
+    throw new CliError(`${m.name} has no step ${n} (it has ${steps.length}).`, {
+      code: "STEP_NOT_FOUND",
+      details: { uuid: m.uuid, step: n, stepCount: steps.length },
+    });
+  }
+  return s;
+}
+
+const BODY_EXT: Record<string, string> = { SQL: "sql", CUSTOM_CODE: "js", SPEL_ECHO: "txt" };
+
+async function executeStepDiff(
+  args: DiffArgs & { uuid: string; step: { left: number; right: number } },
+  context: { outputMode: "human" | "llm"; warn(msg: string): void },
+): Promise<CommandResult<DiffData>> {
+  const otherUuid = args.other ? resolveMethodRef(args.other) : args.uuid;
+  if (otherUuid === args.uuid && args.step.left === args.step.right) {
+    context.warn(`Both sides are step ${args.step.left} of the same method — the diff will be empty.`);
+  }
+  const [a, b] = await Promise.all([fetchViewMethod(args.uuid, context.warn), otherUuid === args.uuid ? null : fetchViewMethod(otherUuid, context.warn)]);
+  const methodB = b ?? a;
+  const sa = stepOf(a, args.step.left);
+  const sb = stepOf(methodB, args.step.right);
+  const side = (m: HydratedMethod, s: ParsedStep, n: number): StepSide => ({
+    uuid: m.uuid,
+    name: m.name,
+    state: m.state,
+    step: n,
+    kind: s.kind,
+    description: s.description ?? "",
+  });
+
+  const bodyA = stepBodyText(sa);
+  const bodyB = stepBodyText(sb);
+  const viewA = stepLogicView(sa);
+  const viewB = stepLogicView(sb);
+  const differences = diffPaths(viewA, viewB);
+  const textDiff = bodyA !== null && bodyB !== null ? lineDiff(bodyA, bodyB) : [];
+
+  // the files hold the body text when both steps have one (for the editor), else the logic view.
+  const dir = await mkdtemp(join(tmpdir(), "wi-impl-ad-diff-"));
+  const asText = bodyA !== null && bodyB !== null && args.clean;
+  const file = (m: HydratedMethod, s: ParsedStep, n: number, tag: string) =>
+    join(dir, `${tag}-${shortUuid(m.uuid)}-step${n}.${asText ? BODY_EXT[s.kind] ?? "txt" : "json"}`);
+  const leftPath = file(a, sa, args.step.left, "left");
+  const rightPath = file(methodB, sb, args.step.right, "right");
+  const content = (s: ParsedStep, view: Record<string, unknown>, body: string | null) =>
+    asText ? body! : JSON.stringify(args.clean ? view : s.raw ?? s, null, 2);
+  await Promise.all([writeFile(leftPath, content(sa, viewA, bodyA)), writeFile(rightPath, content(sb, viewB, bodyB))]);
+  const editor = await openEditor(args, context, leftPath, rightPath);
+
+  return ok<DiffData>({
+    mode: "step",
+    uuid: args.uuid,
+    left: { label: `${a.name} step ${args.step.left}`, path: leftPath },
+    right: { label: `${methodB.name} step ${args.step.right}`, path: rightPath },
+    editor,
+    cleaned: args.clean,
+    changed: differences.length > 0,
+    differences,
+    step: {
+      left: side(a, sa, args.step.left),
+      right: side(methodB, sb, args.step.right),
+      sameBody: bodyA !== null && bodyA === bodyB,
+      textDiff,
+    },
+  });
 }
 
 // ─── interactive pickers ───────────────────────────────────────────────────

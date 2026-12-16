@@ -2,7 +2,7 @@ import { CliError, defineSubcommands, failWithData, ok, type CommandModule, type
 import { adApi } from "../../lib/api/index";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { requireConfirmation, logIntent } from "../../lib/args/confirm";
-import { diffPaths, fingerprintMethod, fingerprintProjection, methodDiffView, parseVersionBody, stableStringify } from "../../lib/fingerprint";
+import { diffPaths, fingerprintMethod, fingerprintProjection, methodDiffView, parseVersionBody, stableStringify, stepBodyText } from "../../lib/fingerprint";
 import { resolveDraftTarget } from "../../lib/draft-guard";
 import { getVersionOf, historyTimeIso, sideOf, type HistorySide } from "../../lib/history";
 import { lineDiff } from "../../lib/text-diff";
@@ -452,14 +452,6 @@ async function executeShow(
   return ok<HistoryShowData>(data);
 }
 
-/** A step's decoded body text (SQL, code, SpEL expression), or null for other kinds. */
-function bodyText(s: ParsedStep): string | null {
-  if (s.kind === "SQL") return s.sql;
-  if (s.kind === "CUSTOM_CODE") return s.source;
-  if (s.kind === "SPEL_ECHO") return s.expression ?? "";
-  return null;
-}
-
 async function executeDiff(
   args: HistoryArgs,
   current: HydratedMethod,
@@ -504,8 +496,8 @@ async function executeDiff(
       detail = `Kind changed: ${s1.kind} → ${s2.kind}`;
     } else if (stableStringify(view1[i]) !== stableStringify(view2[i])) {
       changed = true;
-      const b1 = bodyText(s1);
-      const b2 = bodyText(s2);
+      const b1 = stepBodyText(s1);
+      const b2 = stepBodyText(s2);
       if (b1 !== null && b2 !== null && b1 !== b2) {
         textDiff = lineDiff(b1, b2);
         // detail keeps its fixed values (scripts match them); the lines are in textDiff

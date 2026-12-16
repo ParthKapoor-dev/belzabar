@@ -21,7 +21,7 @@ asks for confirmation (in `--llm` mode it needs `--yes` instead).
 | `services`, `child-info` | The service catalog or one service's methods; a callee's contract (`--shape`). |
 | `callers` | Which AD methods (and PD pages/components with `--pd`) call a method. |
 | `export`, `export-category`, `import` | Export JSON; **W** import (refuses published records and validator errors). |
-| `history list\|show\|diff\|restore`, `diff`, `trace` | Version history (**W** `restore`), history or cross-env diff, where a method is on every env. |
+| `history list\|show\|diff\|restore`, `diff`, `trace` | Version history (**W** `restore`), history, cross-env or step-of-two-methods diff, where a method is on every env. |
 | `validate`, `lint` | The validator (L1–L3, `--online` L4) and advisory review rules, on a uuid or a local file. |
 | `save`, `create`, `delete`, `publish`, `changelog` | **W** the write pipeline ([`../lib/save/README.md`](../lib/save/README.md)); `changelog` lists notes and writes one with `--note`. |
 | `test`, `run`, `run-suites`, `save-suite` | **W** execute a method (inline test, live execute, local suites); `save-suite` writes a local suite file. |

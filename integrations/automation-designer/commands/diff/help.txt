@@ -1,7 +1,8 @@
 Usage: wi-impl ad diff [<uuid>] [flags]
+       wi-impl ad diff <uuidA> [<uuidB>] --step <nA>[:<nB>] [flags]
 
 Open two versions of an AD method side-by-side in an editor for visual diffing.
-Defaults to Zed (run in its two-file diff mode). Two modes:
+Defaults to Zed (run in its two-file diff mode). Three modes:
 
   History mode  (default)
     Compares two versions of the same method on the current env. Uses
@@ -17,7 +18,20 @@ Defaults to Zed (run in its two-file diff mode). Two modes:
     callee inputs), which the server drops. V1 only when V2 refuses the body
     (a warning says so).
 
-  Both modes compare a semantic logic view: decoded custom code, SQL and SpEL
+  Step mode  (--step)
+    Compares ONE step of two different methods (e.g. copied logic), or two
+    steps of one method when <uuidB> is omitted, on the current env, read
+    fresh as cross-env mode reads them. --step 3 compares step 3 of both;
+    --step 3:4 step 3 of <uuidA> with step 4 of <uuidB> (numbers as in
+    `wi-impl ad show`). data.step: {left, right: {uuid, name, state, step,
+    kind, description}, sameBody, textDiff (unified-diff lines of the decoded
+    SQL / code / SpEL)}; changed/differences cover the step's logic view
+    (body, call, mappings, outputs, conditions, account; not its position or
+    description). The files hold the two body texts (.sql / .js / .txt), or
+    the logic view for other step kinds. A missing step is STEP_NOT_FOUND;
+    a second uuid without --step is MISSING_STEP.
+
+  All modes compare a semantic logic view: decoded custom code, SQL and SpEL
   bodies, step order/kind/description, called services (category spacing
   ignored), conditions, input mappings and the input/variable/output contract.
   Internal and env-local numeric ids (step ids, automation ids, account ids,
@@ -29,7 +43,13 @@ Defaults to Zed (run in its two-file diff mode). Two modes:
 
 Arguments:
   <uuid>                  Method UUID. Optional — omit to pick via fzf
-                          (uses the cached method finder index).
+                          (uses the cached method finder index). Required
+                          with --step.
+  <uuidB>                 Step mode: the second method (default: <uuid>).
+
+Step-mode flags:
+  --step <nA>[:<nB>]      The step of each side (from 1). Not with --from/--to
+                          or the cross-env flags (INVALID_ARGS).
 
 History-mode flags:
   --from <N>              First version. Optional — picker shows versions if omitted.
@@ -81,6 +101,9 @@ Examples:
   wi-impl ad diff 4e55820ce5357ce4c1a4aa378f241f36 --cross-env \
       --from-env acme-dev --to-env acme-uat
     # cross-env diff
+
+  wi-impl ad diff 4e55820… 9b1c0d2… --step 3:4 --llm
+    # is step 3 of the first method the same SQL as step 4 of the second?
 
   wi-impl ad diff 4e55820… --from 4 --to 5 --raw
     # keep all server metadata in the diff
