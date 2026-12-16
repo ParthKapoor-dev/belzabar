@@ -9,6 +9,8 @@ import { fixture, runCommand, scratchDir, type RecordedRequest } from "@belzabar
 import saveCommand from "../../commands/save/index";
 import createCommand from "../../commands/create/index";
 import type { V2MethodResponse, V2Step } from "../../lib/types/v2-wire";
+import { BELZ_CONFIG_DIR, Cache } from "@belzabar/core";
+import type { fakeFetch } from "@belzabar/core/testing";
 import { categoryRoutes, compiledCacheRoutes, fakeAdEnv, v2Store } from "./helpers/fake-ad";
 
 const FIX = `${import.meta.dir}/../fixtures`;
@@ -177,9 +179,12 @@ describe("ad save — structural ops", () => {
   });
 });
 
-function wireCreate() {
+type Routes = Extract<Parameters<typeof fakeFetch>[0], unknown[]>;
+
+function wireCreate(extra: Routes = []) {
   let stored: V2MethodResponse | null = null;
   ad.install([
+    ...extra,
     ...categoryRoutes(),
     {
       method: "POST",
@@ -361,5 +366,71 @@ describe("ad save — callee contracts from the 1 h cache (C4)", () => {
     expect(r.envelope?.error?.message).toContain("re-read online just now");
     expect((r.envelope?.error?.details as any).contractsRereadOnline).toEqual(["Helpers.Legacy/echo"]);
     expect(state.calls - before).toBe(1);
+  });
+});
+
+describe("ad save — replaceOutputs checks the callee output (L4)", () => {
+  test("a key the cached contract lacks is re-read online, then bound to the callee output's uuid", async () => {
+    const dir = setup();
+    const echo = JSON.parse(readFileSync(`${ON}/api-echo.json`, "utf8"));
+    const state = { contract: echo, calls: 0 };
+    const s = v2Store(U, base(), { onPost: serverFill });
+    // step 7 calls Helpers.Legacy/object.toString: response → similar_code_not_found_str
+    ad.install([...s.routes, { method: "GET", url: `${API}/Helpers.Legacy/automation-apis/object.toString`, response: () => (state.calls++, state.contract) }, ...compiledCacheRoutes()]);
+    const retype = { ops: [{ op: "update-step", step: 7, set: { outputs: [{ key: "response", as: "similar_code_not_found_str", type: "JSON" }] } }] };
+    await runCommand(saveCommand, [write(dir, "d.json", retype), "--uuid", U, "--dry-run"], { env: "t-dev" }); // the contract is cached: outputs {response}
+    const before = state.calls;
+    // the callee's publish renamed its output: response → reply, with a new uuid
+    state.contract = { ...echo, automationAPIOutputs: [{ id: 2, uuid: "reply-output-uuid", consumes: "reply" }] };
+    const replace = (key: string) => write(dir, `r-${key}.json`, { ops: [{ op: "update-step", step: 7, set: { replaceOutputs: [{ key, as: "similar_code_not_found_str" }] } }] });
+    const r = await runCommand(saveCommand, [replace("reply"), "--uuid", U, "--yes"], { env: "t-dev" });
+    expect(r.envelope?.error ?? null).toBeNull();
+    expect(state.calls - before).toBe(1);
+    expect(s.posts[0]!.steps![6]!.outputs![0]).toMatchObject({ uuid: "reply-output-uuid", key: "reply", fieldCode: "similar_code_not_found_str" });
+    // still unknown online: refused (nothing posted), naming the key and the callee's outputs
+    const bad = await runCommand(saveCommand, [replace("nope"), "--uuid", U, "--yes"], { env: "t-dev" });
+    expect(bad.envelope?.error?.code).toBe("AD_OVERLAY_NOT_APPLIED");
+    expect((bad.envelope?.error?.details as any).notApplied).toEqual([{ key: "ops[0].set.replaceOutputs[0]", reason: "'nope' is not an output of the service (known: reply)" }]);
+    expect(s.posts).toHaveLength(1);
+  });
+});
+
+describe("ad create — callee contracts (L1)", () => {
+  const callee = `belz_tst_l1_${Math.random().toString(36).slice(2)}`; // its own cache entry
+  const spec = { name: "belz_tst_l1_caller", category: "Test-Tester", outputs: ["greeting"], steps: [{ service: `Test-Tester/${callee}`, inputs: { Input: "x" }, outputs: [{ key: "response", as: "greeting" }] }] };
+
+  test("a callee with no automation API is not cached: once published, the next create uses it (an old cached miss is ignored)", async () => {
+    const dir = setup();
+    const echo = JSON.parse(readFileSync(`${ON}/api-echo.json`, "utf8"));
+    const state: { contract: unknown; calls: number } = { contract: null, calls: 0 };
+    wireCreate([{ method: "GET", url: `${API}/Test-Tester/automation-apis/${callee}`, response: () => (state.calls++, state.contract ?? new Response("", { status: 200 })) }]);
+    const run = () => runCommand(createCommand, ["--spec", write(dir, "spec.json", spec), "--dry-run"], { env: "t-dev" });
+    expect((await run()).envelope?.error?.code).toBe("AD_SPEC_NOT_APPLIED");
+    expect((await run()).envelope?.error?.code).toBe("AD_SPEC_NOT_APPLIED");
+    expect(state.calls).toBe(2); // read online both times
+    // a miss entry written by an older wi-impl
+    await new Cache({ dir: join(BELZ_CONFIG_DIR, "cache", "api-contracts"), ttlMs: 3_600_000 }).save(`Test-Tester__${callee}`, { found: false });
+    state.contract = echo; // the callee was published (anywhere)
+    const r = await run();
+    expect(r.envelope?.error ?? null).toBeNull();
+    expect((r.envelope!.data as any).valid).toBe(true);
+    expect(state.calls).toBe(3);
+  });
+
+  test("an input the cached contract lacks is re-read online before the create is refused", async () => {
+    const dir = setup();
+    const echo = JSON.parse(readFileSync(`${ON}/api-echo.json`, "utf8"));
+    const state = { contract: echo, calls: 0 };
+    wireCreate([{ method: "GET", url: `${API}/Test-Tester/automation-apis/${callee}`, response: () => (state.calls++, state.contract) }]);
+    const withInput = (k: string) => write(dir, `s-${k}.json`, { ...spec, steps: [{ ...spec.steps[0], inputs: { [k]: "x" } }] });
+    await runCommand(createCommand, ["--spec", withInput("Input"), "--dry-run"], { env: "t-dev" }); // cached now
+    const before = state.calls;
+    state.contract = { ...echo, automationUserInputs: [...echo.automationUserInputs, { id: 1, uuid: "new-input-uuid", label: "extra", produces: "extra", automationUserInputs: [] }] };
+    const r = await runCommand(createCommand, ["--spec", withInput("extra"), "--dry-run"], { env: "t-dev" });
+    expect(r.envelope?.error ?? null).toBeNull();
+    expect(state.calls - before).toBe(1);
+    const bad = await runCommand(createCommand, ["--spec", withInput("nope"), "--dry-run"], { env: "t-dev" });
+    expect(bad.envelope?.error?.code).toBe("AD_SPEC_NOT_APPLIED");
+    expect(bad.envelope?.error?.message).toContain("re-read online just now");
   });
 });

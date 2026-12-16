@@ -102,11 +102,15 @@ Arguments:
                         is data.update). To choose another, name it beside
                         "sql": "service": "db_service/data.update".
                         Input/output keys are checked against the
-                        callee contract (online, cached 1 h). A key the
-                        cached contract lacks is re-checked online before
-                        the save is refused (a callee just published with a
-                        new input works at once); `ad publish` also drops
-                        the method's own cached contract.
+                        callee contract (online, cached 1 h; a callee
+                        without an automation API is never cached). A key
+                        the cached contract lacks is re-checked online
+                        before the save is refused (a callee just published
+                        with a new input or output works at once);
+                        `ad publish` also drops the method's own cached
+                        contract. Changing an output's key (outputs or
+                        replaceOutputs) binds it to that callee output; a
+                        key the callee lacks is refused.
                         Refused with AD_OVERLAY_NOT_APPLIED because the server
                         drops them: buttonLabel, internalMethod, testValue, a
                         variable's BASE_64 encoding, input/output keys the callee

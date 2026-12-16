@@ -10,7 +10,7 @@ import type { V2MethodBody } from "../types/v2-wire";
 import { fetchCategories, requireChainCategory, type Category } from "../categories";
 import { isRawV2Step } from "../serialize/compact";
 import { assertCreatableCategory, buildCreateBody, compactSteps } from "./create";
-import { loadServiceCatalog, servicesOfCompactSteps } from "./services";
+import { servicesOfCompactSteps, withCalleeContracts } from "./services";
 import { resolveSpecSources } from "./sources";
 
 /** Read + parse a spec file and inline its codeFile / sqlFile references. */
@@ -67,8 +67,7 @@ export async function expandSpec(spec: unknown, categoryFlag: string | null): Pr
     });
   }
   assertCreatableCategory(category);
-  const catalog = await loadServiceCatalog(servicesOfCompactSteps(compactSteps(spec)));
-  const { body, dropped } = buildCreateBody(spec, category, catalog);
+  const { body, dropped } = await withCalleeContracts(servicesOfCompactSteps(compactSteps(spec)), "AD_SPEC_NOT_APPLIED", (catalog) => buildCreateBody(spec, category, catalog));
   return { body, dropped, category };
 }
 

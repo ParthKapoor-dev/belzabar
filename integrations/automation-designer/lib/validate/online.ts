@@ -7,7 +7,8 @@
 // contract's `automationUserInputs[].produces` are the V2 step input keys
 // (case-sensitive); `uuid` is the automationAPIId. Accounts come from
 // GET /rest/api/automation-systems/{serviceName}/auth. Both are cached 1 h,
-// env-scoped.
+// env-scoped; a contract miss is never cached (a callee gets its automation
+// API at its first publish, which may happen anywhere).
 //
 // Dry-run compile (`L4-compile`, opt-in): the V2 body is converted to a V1
 // inline-test payload with every step gated by an always-false entry condition
@@ -91,12 +92,14 @@ async function fetchContract(service: string, method: string): Promise<ApiContra
 /**
  * A callee contract and where it came from: `cachedAt` is when the 1 h cache
  * entry was written, or null when it was read online now (`fresh` skips the
- * cache; the online answer replaces the entry).
+ * cache; the online answer replaces the entry). Only contracts found are
+ * cached: a miss is read online every time (L1), and a miss entry written by
+ * an older wi-impl is ignored.
  */
 export async function fetchContractEntry(service: string, method: string, fresh = false): Promise<{ contract: ApiContract | null; cachedAt: number | null }> {
   const key = contractKey(service, method);
   const cached = fresh ? null : await contractCache.loadSwr(key);
-  if (cached) return { contract: cached.data.found ? cached.data.contract ?? null : null, cachedAt: cached.savedAt };
+  if (cached?.data.found && cached.data.contract) return { contract: cached.data.contract, cachedAt: cached.savedAt };
   const uris = [method, URI_BY_LABEL[method]].filter((u, i, a): u is string => !!u && a.indexOf(u) === i);
   for (const uri of uris) {
     const body = await getJson(`/rest/api/automation-systems/${encodeURIComponent(service)}/automation-apis/${encodeURIComponent(uri)}`);
@@ -106,11 +109,11 @@ export async function fetchContractEntry(service: string, method: string, fresh 
       return { contract, cachedAt: null };
     }
   }
-  await contractCache.save(key, { found: false });
+  await contractCache.invalidate(key); // a contract cached before the API went away
   return { contract: null, cachedAt: null };
 }
 
-/** Drop a method's own cached contract (after `ad publish` changed its inputs or outputs). */
+/** Drop a method's own cached contract (after `ad publish` changed its inputs or outputs, or gave it its first one). */
 export async function forgetContract(service: string, method: string): Promise<void> {
   await contractCache.invalidate(contractKey(service, method));
 }

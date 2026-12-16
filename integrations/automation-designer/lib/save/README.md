@@ -21,7 +21,7 @@ the verification.
 | `output-keys.ts` | `fillOutputKeys`: writes a keyless method output's `key` from its fieldCode before the save (and adds it to the verify). |
 | `normalise.ts` | `normalisedChange` / `splitNormalised`: server rewrites the verify accepts as unchanged (encoding flags, account label, condition form). |
 | `case-guard.ts` | `guardTestCases` / `planCaseRestores`: puts back the test cases a V2 body write rewrote (shared by `ad save` and `ad history restore`). |
-| `services.ts` | `loadServiceCatalog`: callee contracts and db accounts for the compact expander, cached 1 h (the validator's L4 cache). `fresh` reads online; the result lists which contracts came from the cache (`cachedAt`). |
+| `services.ts` | `loadServiceCatalog`: callee contracts and db accounts for the compact expander, cached 1 h (the validator's L4 cache). `fresh` reads online; the result lists which contracts came from the cache (`cachedAt`). `withCalleeContracts`: build (`ad save` plan, `ad create` body) on the catalog, and rebuild once on contracts read online when a refusal came from cached ones. |
 
 ## Save pipeline (`saveOverlayV2`)
 

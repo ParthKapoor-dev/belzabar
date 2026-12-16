@@ -296,6 +296,26 @@ export function indexedOutputHint(o: Pick<OutputSpec, "key" | "as">, known: stri
   );
 }
 
+/**
+ * An existing service-step output moved to another callee key (L4): the key
+ * must be an output of the callee, and the output takes that key's uuid (the
+ * server binds a step output by uuid, so a new key under the old uuid keeps
+ * the old binding). Refused (false) when the loaded contract lacks the key;
+ * without a contract the key is set as given.
+ */
+function rebindOutput(cur: Obj, o: OutputSpec, contract: ApiContract | null | undefined, where: string, p: Problems): boolean {
+  const outs = contract?.automationAPIOutputs ?? [];
+  if (outs.length === 0) return true;
+  const match = outs.find((c) => c.consumes === o.key);
+  if (!match) {
+    const known = outs.map((c) => c.consumes).filter((k): k is string => typeof k === "string");
+    p.drop(where, indexedOutputHint(o, known) ?? `'${o.key}' is not an output of the service (known: ${known.join(", ")})`);
+    return false;
+  }
+  if (match.uuid) cur.uuid = match.uuid;
+  return true;
+}
+
 /** Build one step output. Custom code outputs are bound by key (the server rewrites fieldCode := key). */
 function buildOutput(o: OutputSpec, isCc: boolean, multi: boolean, contract: ApiContract | null | undefined, where: string, p: Problems): Obj | null {
   if (isCc) {
@@ -612,6 +632,7 @@ export function applyStepFields(
   //                   a listed output without `var` loses its variable link)
   //   var: null       unsets a variable link (outputs and replaceOutputs)
   const replacing = "replaceOutputs" in set;
+  const outKey = replacing ? "replaceOutputs" : "outputs";
   if ("replaceOutputs" in set) {
     if ("outputs" in set || "removeOutputs" in set) {
       p.bad(at("replaceOutputs"), "replaceOutputs is the whole new list; do not combine it with outputs / removeOutputs");
@@ -645,13 +666,14 @@ export function applyStepFields(
         }
     }
     if ("outputs" in set) {
-      const specs = normaliseOutputs(set.outputs, at("outputs"), p);
+      const specs = normaliseOutputs(set.outputs, at(outKey), p);
       for (const [i, o] of specs.entries()) {
         const existing = outs.findIndex((x) => x.fieldCode === o.as);
         if (existing >= 0 && !ctx.isNew) {
           // Update in place: keep the uuid; key / var / type / etr as given.
           const cur = outs[existing]!;
-          if (isCc && o.as !== o.key) p.bad(`${at("outputs")}[${i}]`, "custom-code outputs are bound by key");
+          if (isCc && o.as !== o.key) p.bad(`${at(outKey)}[${i}]`, "custom-code outputs are bound by key");
+          if (!isCc && cur.key !== o.key && !rebindOutput(cur, o, contract, `${at(outKey)}[${i}]`, p)) continue;
           cur.key = o.key;
           if (o.var === null || (o.var === undefined && replacing)) delete cur.inputReference;
           else if (o.var) cur.inputReference = { type: "method_input", reference: o.var };
@@ -662,7 +684,7 @@ export function applyStepFields(
           continue;
         }
         const multi = isCc && specs.length + outs.length > 1;
-        const built = buildOutput(o, isCc, multi, contract, `${at("outputs")}[${i}]`, p);
+        const built = buildOutput(o, isCc, multi, contract, `${at(outKey)}[${i}]`, p);
         if (built) {
           outs.push(built);
           changed.push(`output ${o.as}`);

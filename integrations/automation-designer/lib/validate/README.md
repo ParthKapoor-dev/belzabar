@@ -12,7 +12,7 @@ Used by `ad validate`, `ad lint`, and the save / create / publish gate
 | `steps.ts` | L2 per step: custom code (compile-only JS parse), SQL, SpEL values, conditions, loops, encodings. |
 | `graph.ts` | L3 reference graph: every `#{root…}` resolves to a method input, a variable, an earlier step's output, or a platform root; dead steps. |
 | `spel.ts` | SpEL `#{…}` scanning: blocks, malformed blocks, root identifiers. |
-| `online.ts` | L4 (opt-in): callee contracts and service accounts (cached 1 h, env-scoped), and the dry-run compile: the body as a V1 inline test with every step gated off, so nothing executes. |
+| `online.ts` | L4 (opt-in): callee contracts and service accounts (cached 1 h, env-scoped; a contract miss is never cached), and the dry-run compile: the body as a V1 inline test with every step gated off, so nothing executes. |
 | `lint.ts` | `LINT_RULES` and `lintMethodV2`: advisory review heuristics, always warnings. |
 | `types.ts` | `ValidationFinding`, `ValidationResult`, `Severity`, the `report` callback type. |
 

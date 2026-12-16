@@ -72,7 +72,8 @@ Safety:
     otherwise says to check `wi-impl ad changelog` before re-recording.
   - After publishing, the compiled cache of the draft and published uuids is
     evicted on both cache routes (data.compiledCache), and the method's own
-    cached contract is dropped, so callers' saves see its new inputs at once.
+    cached contract is dropped, so callers' saves and creates see its new
+    inputs and outputs at once.
   - Re-fetches both draft and published and reports inSync (logic
     fingerprints equal), noteRecorded, changelogId, testSuite and validation
     warnings.
