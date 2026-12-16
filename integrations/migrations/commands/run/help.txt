@@ -124,6 +124,16 @@ OUTCOME
   service's message (details.serviceErrors) and any missing called methods
   (details.missingDependents).
 
+ALIASES DO NOT TRAVEL
+  An AD method's alias (aliasName, usually its first name) is not migrated: a
+  method renamed on the source reaches the target under its new name but keeps
+  its OLD alias there, and that alias still holds the name in the category. A
+  later migration of a method with that name then fails "A method or alias
+  with this name already exists in the service." The error says so and names
+  the lookup that finds the holder on the target (wi-impl ad find's exact-name
+  mode, which matches aliases too). wi-impl cannot set an alias; fix it on the
+  target in the AD API.
+
 STEP CHECK
   After a successful AD_Method build wi-impl compares each migrated method's
   step inputs on the target with the source (both envs configured). A caller

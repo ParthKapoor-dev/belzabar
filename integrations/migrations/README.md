@@ -127,6 +127,10 @@ Runtime file: `~/.wi-impl/migrations/jenkins-profiles.json` (profile cache).
   (`details.statusBuild`; `lib/status-build.ts`). When the service refused the whole batch
   (`Migration failed (HTTP n): {…}`, no per-item line), `MIGRATE_RUN_FAILED` carries its message
   (`details.serviceErrors`) and the missing called methods (`details.missingDependents`).
+- **Aliases do not travel.** A migration carries a renamed AD method's new name, not its alias:
+  the target keeps the old alias, which still holds that name. A later method with that name
+  fails "A method or alias with this name already exists"; the error adds that aliases are not
+  migrated and how to find the holder (`wi-impl ad find --exact <name>`).
 - **Background mode.** When the service answers "Migration running in background (HTTP 206)" the
   script fails the build, but the ids may still land. wi-impl does not report
   `MIGRATE_RUN_FAILED`: for `AD_Method` it reads each id's published version on the source and

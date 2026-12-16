@@ -7,7 +7,8 @@ only served after one cheap read confirms the server still has its version;
 when the server is ahead, the method is read fresh and a warning names both
 versions. `data.cache` {savedAt, ageMinutes, version, serverVersion} says which
 cached copy was served. --force, --step N, --compact and --story always read
-fresh.
+fresh. The alias and the deprecation flag change without a version bump, so
+a served cached copy takes them from that same fresh read.
 A local V2 (steps[]) or V1 method JSON file is shown without any fetch — use it
 with --story to present a method for approval before `ad create` / `ad save`.
 
@@ -34,7 +35,9 @@ Input and variable default values are shown everywhere the fields are:
 `summary.alias` is the method's alias (usually its first name); after a rename
 it stays the old name, which it still reserves in the category, and
 `summary.aliasDiffers: true` plus a warning say so (no AD screen or route
-changes an alias).
+changes an alias). `migrate run` does not carry an alias to the target env.
+`summary.deprecated: true` (flags "deprecated" in --compact / --story) marks
+a deprecated method.
 A method with no steps (a built-in service) shows its inputs and outputs
 without flags, with a `note`.
 

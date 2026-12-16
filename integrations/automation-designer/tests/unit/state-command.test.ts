@@ -82,6 +82,18 @@ describe("ad state", () => {
     expect((r.envelope?.data as any).scopes).toEqual({ draft: "INTERNAL_ALL_SERVICE", published: "UNRESTRICTED" });
   });
 
+  // L8: deprecation was only visible in `ad fetch --raw`.
+  test("L8: each side's methodDeprecated is reported, read fresh", async () => {
+    pair();
+    let r = await runCommand(stateCommand, [DRAFT], { env: "t-dev" });
+    expect((r.envelope?.data as any).deprecated).toEqual({ draft: false, published: false });
+    ff?.restore();
+    cfg?.restore();
+    pair({ editDraft: (d) => (d.methodDeprecated = true) });
+    r = await runCommand(stateCommand, [DRAFT], { env: "t-dev" });
+    expect((r.envelope?.data as any).deprecated).toEqual({ draft: true, published: false });
+  });
+
   test("different draft code -> inSync:false", async () => {
     pair({ draftCode: 'console.log("changed");' });
     const r = await runCommand(stateCommand, [DRAFT], { env: "t-dev" });

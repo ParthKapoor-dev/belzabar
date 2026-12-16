@@ -114,4 +114,23 @@ describe("ad show command", () => {
     const same = await runCommand(showCommand, [UUID], { env: "t-dev" });
     expect((same.envelope?.data as any).summary.aliasDiffers).toBeUndefined();
   });
+
+  // L10 / L8: an alias fix or a deprecation keeps the version, so the cached
+  // copy passed the version check and showed the old alias (source "cache").
+  test("L10/L8: a served cached copy takes alias and deprecated from the fresh version probe", async () => {
+    using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
+    const raw = (await Bun.file(`${FIX}/real-v1/${UUID}.v1.json`).json()) as V1RawMethodResponse;
+    const cached = { ...parseV1Method(raw), aliasName: "stale.alias" };
+    const fetch = spyOn(adApi, "fetchMethod").mockResolvedValue(cached);
+    spies.push(
+      fetch,
+      spyOn(CacheManager, "loadSwr").mockResolvedValue({ data: cached, savedAt: Date.now() - 60_000, stale: false } as any),
+      spyOn(adApi, "fetchRawMethod").mockResolvedValue({ ...raw, aliasName: "fresh.alias", methodDeprecated: true } as any),
+    );
+    const r = await runCommand(showCommand, [UUID], { env: "t-dev" });
+    const data = r.envelope?.data as any;
+    expect(data.source).toBe("cache");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(data.summary).toMatchObject({ alias: "fresh.alias", deprecated: true });
+  });
 });

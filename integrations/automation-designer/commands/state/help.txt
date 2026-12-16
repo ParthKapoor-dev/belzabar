@@ -19,10 +19,11 @@ Several envs / several uuids (opt-in; one uuid on one env is unchanged):
 Flags:
   --llm    Emit a JSON envelope with {ok, state, draftUuid, publishedUuid,
            versions, fingerprints, updatedOn, inSync, bodyDiffers,
-           scopes{draft, published},
+           scopes{draft, published}, deprecated{draft, published},
            publishedReadFailed?, publishedReadError?, switchedFromPublished,
            message?} (scopes: who may call each side, read fresh; set it with
-           `ad save` key scope)
+           `ad save` key scope. deprecated: each side's methodDeprecated
+           flag, read fresh; null for a side that is absent or unread)
 
 Notes:
   - Wraps lib/draft-guard.ts:resolveDraftTarget() and is the safe read-only

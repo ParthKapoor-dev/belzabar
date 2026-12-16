@@ -212,6 +212,8 @@ export interface MethodFinderMethod {
   calls?: string[];
   /** Schema 2: steps identified only by their numeric automationId (callee unknown without a V2 read). */
   opaqueSteps?: number;
+  /** The listing's `methodDeprecated` (L8); absent = not deprecated, or an index built before it was read. */
+  deprecated?: true;
 }
 
 export interface MethodFinderIndex {
@@ -403,6 +405,7 @@ export function normalizeMethodRecord(
   };
   const apiUuid = strOrNull(record.automationApiUuid);
   if (apiUuid) method.automationApiUuid = apiUuid.toLowerCase();
+  if (record.methodDeprecated === true) method.deprecated = true;
   const summary = capText(strOrNull(def?.summary));
   if (summary) method.summary = summary;
   const description = capText(strOrNull(record.methodDescription) ?? strOrNull(def?.methodDescription) ?? strOrNull(def?.description));

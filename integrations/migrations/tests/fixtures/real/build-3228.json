@@ -1,0 +1,125 @@
+{
+  "_class": "org.jenkinsci.plugins.workflow.job.WorkflowRun",
+  "actions": [
+    {
+      "_class": "hudson.model.ParametersAction",
+      "parameters": [
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "CLIENT",
+          "value": "ACME"
+        },
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "PROFILE_NAME",
+          "value": "devacme_qaacme"
+        },
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "MIGRATE_TYPE",
+          "value": "AD_Method"
+        },
+        {
+          "_class": "hudson.model.TextParameterValue",
+          "name": "IDS",
+          "value": "4685d676d557c34bfc37b69c2c9e8ed3"
+        },
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "MIGRATION_ID",
+          "value": ""
+        },
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "ASYNC_MIGRATION",
+          "value": "N"
+        },
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "MIGRATE_DEPENDENT",
+          "value": "N"
+        },
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "INCLUDE_DEPENDENT",
+          "value": "N"
+        },
+        {
+          "_class": "hudson.model.StringParameterValue",
+          "name": "DEVOPS_TAG",
+          "value": "develop"
+        },
+        {
+          "_class": "hudson.model.BooleanParameterValue",
+          "name": "DRY_RUN",
+          "value": false
+        },
+        {
+          "_class": "hudson.model.BooleanParameterValue",
+          "name": "AUTO_APPROVE",
+          "value": true
+        }
+      ]
+    },
+    {
+      "_class": "hudson.model.CauseAction",
+      "causes": [
+        {
+          "_class": "hudson.model.Cause$UserIdCause",
+          "shortDescription": "Started by user user-6ib8",
+          "userId": "user-6ib8",
+          "userName": "user-6ib8"
+        }
+      ]
+    },
+    {
+      "_class": "org.jenkinsci.plugins.workflow.libs.LibrariesAction"
+    },
+    {},
+    {
+      "_class": "org.jenkinsci.plugins.workflow.cps.EnvActionImpl"
+    },
+    {},
+    {},
+    {},
+    {
+      "_class": "org.jenkinsci.plugins.displayurlapi.actions.RunDisplayAction"
+    },
+    {
+      "_class": "org.jenkinsci.plugins.pipeline.modeldefinition.actions.RestartDeclarativePipelineAction"
+    },
+    {},
+    {
+      "_class": "org.jenkinsci.plugins.workflow.job.views.FlowGraphAction"
+    },
+    {},
+    {},
+    {}
+  ],
+  "artifacts": [],
+  "building": false,
+  "description": "FAILED: 4e2bf02577427eeabcf880103c122cc1 (AUTOMATION_CHAIN_DEFINITION, FAILED) :: target returned HTTP 400: A method or alias with this name already exists in the service. (+1 more)",
+  "displayName": "#3228",
+  "duration": 37011,
+  "estimatedDuration": 79392,
+  "executor": null,
+  "fullDisplayName": "Deployments » Expertly » Database » expertly.db-migration #3228",
+  "id": "3228",
+  "keepLog": false,
+  "number": 3228,
+  "queueId": 3586,
+  "result": "FAILURE",
+  "timestamp": 1797337305597,
+  "url": "https://jenkins.example.com/job/Deployments/job/Expertly/job/Database/job/expertly.db-migration/3228/",
+  "changeSets": [],
+  "culprits": [],
+  "inProgress": false,
+  "nextBuild": {
+    "number": 3229,
+    "url": "https://jenkins.example.com/job/Deployments/job/Expertly/job/Database/job/expertly.db-migration/3229/"
+  },
+  "previousBuild": {
+    "number": 3227,
+    "url": "https://jenkins.example.com/job/Deployments/job/Expertly/job/Database/job/expertly.db-migration/3227/"
+  }
+}

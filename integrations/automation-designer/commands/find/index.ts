@@ -92,6 +92,9 @@ interface ExactRow {
   apiUuidNote?: string;
   draftVersion?: number;
   publishedVersion?: number;
+  /** L8: the side is deprecated (`methodDeprecated`). */
+  draftDeprecated?: true;
+  publishedDeprecated?: true;
   versionAgeMinutes?: number;
 }
 
@@ -118,14 +121,14 @@ interface RowContext {
 // fields, `--fields all` returns the full index records. Empty values are omitted.
 
 export const METHOD_FIELDS = [
-  "type", "name", "alias", "category", "state", "uuid", "referenceId", "apiUuid", "summary", "description",
+  "type", "name", "alias", "category", "state", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "description",
   "version", "categoryUuid", "createdOn", "updatedOn", "url", "score", "matched", "serviceId", "serviceUuid",
 ] as const;
 /** Not in the index: read from the method's API contract, only when picked with --fields. */
 const SERVICE_FIELDS = ["serviceId", "serviceUuid"];
 const NO_SERVICE_ID = "no service chain id for this row (a never-published method has none; pages call the PUBLISHED row's ids)";
-const DEFAULT_METHOD_FIELDS = ["type", "name", "alias", "category", "state", "uuid", "referenceId", "apiUuid", "summary", "score"];
-const DEFAULT_DESCRIBE_FIELDS = ["name", "category", "state", "uuid", "referenceId", "apiUuid", "summary", "matched", "score"];
+const DEFAULT_METHOD_FIELDS = ["type", "name", "alias", "category", "state", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "score"];
+const DEFAULT_DESCRIBE_FIELDS = ["name", "category", "state", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "matched", "score"];
 export const CATEGORY_FIELDS = ["type", "name", "id", "uuid", "systemUuid", "label", "aliases", "methods", "score"] as const;
 const DEFAULT_CATEGORY_FIELDS = ["type", "name", "id", "uuid", "methods", "score"];
 
@@ -136,6 +139,7 @@ function methodRow(m: MethodFinderMethod & { score?: number; matched?: string[] 
     alias: m.aliasName && m.aliasName !== m.methodName ? m.aliasName : undefined,
     category: m.categoryName,
     state: m.state,
+    deprecated: m.deprecated,
     uuid: m.uuid,
     referenceId: m.referenceId,
     apiUuid: m.automationApiUuid,
@@ -221,6 +225,8 @@ async function freshenWritten(index: MethodFinderIndex, methods: MethodFinderMet
       m.referenceId = fresh.referenceId;
       if (fresh.automationApiUuid) m.automationApiUuid = fresh.automationApiUuid;
       if (fresh.updatedOn) m.updatedOn = fresh.updatedOn;
+      if (fresh.deprecated) m.deprecated = true;
+      else delete m.deprecated;
       refreshed.add(id);
     }),
   );
@@ -250,6 +256,8 @@ export function exactRows(methods: MethodFinderMethod[], name: string, ctx?: Row
       apiUuid,
       draftVersion: draft?.version,
       publishedVersion: pub?.version,
+      draftDeprecated: draft?.deprecated,
+      publishedDeprecated: pub?.deprecated,
     };
     if (!apiUuid) row.apiUuidNote = pub || draft?.referenceId ? NO_API_ID_INDEXED : NO_API_ID_YET;
     if (ctx) row.versionAgeMinutes = [draft, pub].some((x) => x && ctx.refreshed.has(x.uuid.toLowerCase())) ? 0 : ctx.ageMinutes;
@@ -537,10 +545,17 @@ const command: CommandModule<FindArgs, FindData> = {
     if (data.mode === "exact") {
       const rows = data.results.flatMap((r) =>
         r.methods.length
-          ? r.methods.map((m) => [r.name, m.category, m.draftUuid ?? "", m.publishedUuid ?? "", m.apiUuid ?? m.apiUuidNote ?? ""])
-          : [[r.name, "(not found)", "", "", ""]],
+          ? r.methods.map((m) => [
+              r.name,
+              m.category,
+              m.draftUuid ?? "",
+              m.publishedUuid ?? "",
+              m.apiUuid ?? m.apiUuidNote ?? "",
+              [m.draftDeprecated && "draft", m.publishedDeprecated && "published"].filter(Boolean).join(", "),
+            ])
+          : [[r.name, "(not found)", "", "", "", ""]],
       );
-      ui.table(["Name", "Category", "Draft uuid", "Published uuid", "API uuid"], rows);
+      ui.table(["Name", "Category", "Draft uuid", "Published uuid", "API uuid", "Deprecated"], rows);
       return;
     }
 

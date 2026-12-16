@@ -30,6 +30,24 @@ import type { BackgroundCheck, MigrateRunArgs, MigrateRunData, TriggerBuildInput
 
 export const args = RUN_ARGS;
 
+/** The target's refusal of a name an existing method or ALIAS holds (live, build console FAILED ITEM reason). */
+const ALIAS_CONFLICT = /method or alias with this name already exists/i;
+
+/**
+ * L10: a migration carries a renamed method's new name but not its alias, so
+ * the target keeps the old alias, and a later method with that name is
+ * refused. Say so, and how to find the holder.
+ */
+function aliasConflictHint(failed: ReadonlyArray<{ reason?: string }>, targetEnv: string | undefined): string {
+  if (!failed.some((f) => f.reason && ALIAS_CONFLICT.test(f.reason))) return "";
+  const env = targetEnv ? ` --env ${targetEnv}` : "";
+  return (
+    ` The target already has a method or an ALIAS with that name in the category. A migration does not carry an alias: ` +
+    `a method renamed on the source keeps its old alias on the target and still holds that name. ` +
+    `Find the holder with 'wi-impl ad find --exact <name>${env}' (it matches aliases too).`
+  );
+}
+
 function logProgress(quiet: boolean | undefined, line: string): void {
   if (quiet) return;
   process.stderr.write(`[migrate] ${line}\n`);
@@ -366,6 +384,7 @@ const command: CommandModule<MigrateRunArgs, MigrateRunData> = {
       const failedText = (data.failedEntities ?? [])
         .map((f) => `${labelOf(f.id, f.name)}${f.kind ? ` (${f.kind})` : ""}: ${f.reason ?? "no reason given"}`)
         .join("; ");
+      const aliasHint = aliasConflictHint(data.failedEntities ?? [], targetEnv);
       if (!success) {
         // A refused batch has no per-item line: its reason is the service's message.
         const refused = parsed.serviceErrors.length > 0 ? ` The migration service refused the batch: ${parsed.serviceErrors.join(" | ")}` : "";
@@ -374,7 +393,7 @@ const command: CommandModule<MigrateRunArgs, MigrateRunData> = {
           : "";
         throw new CliError(
           `Migration build #${buildNumber} did not complete successfully (result=${finalResult}).` +
-            (failedText ? ` Failed: ${failedText}` : "") + refused + dependents,
+            (failedText ? ` Failed: ${failedText}` : "") + refused + dependents + aliasHint,
           {
             code: "MIGRATE_RUN_FAILED",
             details: {
@@ -394,7 +413,7 @@ const command: CommandModule<MigrateRunArgs, MigrateRunData> = {
       if (data.failedEntities) {
         throw new CliError(
           `Migration build #${buildNumber} finished ${finalResult}, but ${data.failedEntities.length} entit` +
-            `${data.failedEntities.length === 1 ? "y" : "ies"} FAILED: ${failedText}`,
+            `${data.failedEntities.length === 1 ? "y" : "ies"} FAILED: ${failedText}${aliasHint}`,
           {
             code: "MIGRATE_ENTITY_FAILED",
             details: {

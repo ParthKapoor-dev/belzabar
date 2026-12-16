@@ -52,6 +52,8 @@ interface StateData {
   switchedFromPublished: boolean;
   /** Who may call each side (`permissions.methodScope`; UNRESTRICTED when unset), read fresh. */
   scopes: { draft: string | null; published: string | null };
+  /** Each side's `methodDeprecated` flag (L8), read fresh; null when the side is absent or unread. */
+  deprecated: { draft: boolean | null; published: boolean | null };
   message?: string;
 }
 
@@ -105,6 +107,7 @@ async function stateOf(uuid: string): Promise<CommandResult<StateData>> {
       bodyDiffers: null,
       switchedFromPublished: false,
       scopes: { draft: null, published: initial.state === "PUBLISHED" ? initial.scope ?? null : null },
+      deprecated: { draft: null, published: initial.state === "PUBLISHED" ? !!initial.deprecated : null },
       message: guard.message,
     });
   }
@@ -153,6 +156,7 @@ async function stateOf(uuid: string): Promise<CommandResult<StateData>> {
     ...(readError !== undefined ? { publishedReadFailed: true as const, publishedReadError: readError } : {}),
     switchedFromPublished: guard.switchedFromPublished,
     scopes: { draft: draft.scope ?? null, published: published?.scope ?? null },
+    deprecated: { draft: !!draft.deprecated, published: published ? !!published.deprecated : null },
     ...(message ? { message } : {}),
   });
 }
@@ -173,6 +177,9 @@ function presentState(envelope: CommandEnvelope<unknown>, ui: HumanPresenterHelp
       ["Published updated", data.updatedOn.published ?? ""],
       ["Switched from PUBLISHED", data.switchedFromPublished ? "Yes" : "No"],
       ["Scope (draft / published)", `${data.scopes.draft ?? "-"} / ${data.scopes.published ?? "-"}`],
+      ...(data.deprecated.draft || data.deprecated.published
+        ? [["Deprecated (draft / published)", `${yesNo(data.deprecated.draft)} / ${yesNo(data.deprecated.published)}`]]
+        : []),
     ],
   );
   if (data.message) ui.warn(data.message);
@@ -189,6 +196,10 @@ function presentState(envelope: CommandEnvelope<unknown>, ui: HumanPresenterHelp
   } else if (data.ok && !data.publishedUuid) {
     ui.text("Never published.");
   }
+}
+
+function yesNo(v: boolean | null): string {
+  return v === null ? "-" : v ? "Yes" : "No";
 }
 
 export default command;

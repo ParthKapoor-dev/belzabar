@@ -104,6 +104,26 @@ describe("D9: --exact name → draft and published uuid", () => {
   });
 });
 
+// L8: the listing carries methodDeprecated (live: 13 of 500 rows in one
+// category); search, category and --exact rows now say so.
+describe("L8: deprecated methods are marked", () => {
+  test("search rows carry deprecated: true (absent otherwise); --exact per side", async () => {
+    const listing = { ...LISTING, methodList: LISTING.methodList.map((m: any, i: number) => (i === 0 ? { ...m, methodDeprecated: true } : m)) };
+    using _cfg = withTempEnvConfig(ENVS);
+    using _ff = fakeFetch(routes({ [`GET /rest/api/automation/methods?categoryUuid=${CAT}*`]: listing })).install();
+    const r = await runCommand(findCommand, ["method", "--refresh"], { env: "t-dev" });
+    const rows = (r.envelope?.data as any).matches.filter((m: any) => m.type === "method");
+    expect(rows.find((m: any) => m.uuid === BLANK.uuid).deprecated).toBe(true);
+    expect(rows.filter((m: any) => m.uuid !== BLANK.uuid).every((m: any) => !("deprecated" in m))).toBe(true);
+    const exact = exactRows(
+      [method({ uuid: "d1", referenceId: "p1", deprecated: true }), method({ uuid: "p1", referenceId: "d1", state: "PUBLISHED" })],
+      "m",
+    );
+    expect(exact[0]).toMatchObject({ draftDeprecated: true });
+    expect(exact[0]).not.toHaveProperty("publishedDeprecated");
+  });
+});
+
 describe("D28: a never-published method says why it has no API id", () => {
   test("--exact and search rows carry apiUuidNote", async () => {
     expect(exactRows([method({ uuid: "d2" })], "m")[0]).toMatchObject({ draftUuid: "d2", apiUuidNote: "never published: no API id callers can use until first publish" });

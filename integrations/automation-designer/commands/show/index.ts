@@ -627,6 +627,9 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
           cacheInfo = undefined;
         } else if (serverVersion === undefined) {
           context.warn(`Using a cached copy (v${m.version}, ${ageMinutes} min old) whose version could not be checked. Use --force for a fresh read.`);
+        } else {
+          // L10 / L8: the alias and the deprecation flag change without a version bump; take them from the fresh probe.
+          m = withFreshRecordFields(m, probe as Record<string, unknown>);
         }
       }
 
@@ -964,6 +967,19 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
     }
   },
 };
+
+/**
+ * The cached copy with the record fields a version check does not cover, read
+ * from the fresh V1 record: `aliasName` (a rename or an alias fix keeps the
+ * version; a migration does not carry it) and `methodDeprecated`.
+ */
+function withFreshRecordFields(m: HydratedMethod, record: Record<string, unknown>): HydratedMethod {
+  const out: HydratedMethod = { ...m };
+  if (typeof record.aliasName === "string") out.aliasName = record.aliasName;
+  if (record.methodDeprecated === true) out.deprecated = true;
+  else delete out.deprecated;
+  return out;
+}
 
 /** A non-empty alias other than the name (the V1 parser falls back to the alias when the name is missing). */
 function aliasDiffers(alias: string | undefined, name: string): boolean {

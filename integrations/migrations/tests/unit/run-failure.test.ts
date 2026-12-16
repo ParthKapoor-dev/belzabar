@@ -1,7 +1,8 @@
 // `migrate run` when an entity fails or the migration goes to background mode.
 // Consoles are sanitized captures: build 2446 (PD, SUCCESS, report row FAILED
 // with no reason), 2447 (its PD_MIGRATION_STATUS build, `FAILED ITEM` line with
-// the reason), 2789 (AD, "Migration running in background (HTTP 206)", FAILURE).
+// the reason), 2789 (AD, "Migration running in background (HTTP 206)", FAILURE),
+// 3228 (AD, FAILURE: the target already held the name as an alias).
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { fakeFetch, type FakeFetch, fixture, respond, runCommand, type TempEnvConfig, withTempEnvConfig } from "@belzabar/core/testing";
@@ -165,6 +166,26 @@ describe("migrate run over faked builds", () => {
     );
     expect(err?.message).toContain("Migrate that method to the target first (or pass --migrate-dependents Y)");
     expect(err?.details).toMatchObject({ buildNumber: 42, missingDependents: ["Schools/enrollmentProcess.school.limit.validate"] });
+  });
+
+  // L10: build 3228 failed because the target still held a renamed method's
+  // old alias; the reason was only in `migrate logs`.
+  test("L10: an alias conflict (build 3228) names the reason and that aliases do not travel", async () => {
+    const ALIAS_BUILD = readFileSync(`${FIX}/build-3228-console-0.txt`, "utf8");
+    const [C, D] = ["4e2bf02577427eeabcf880103c122cc1", "4685d676d557c34bfc37b69c2c9e8ed3"];
+    expect(parseJenkinsConsole(ALIAS_BUILD).failedItems.map((i) => [i.id, i.reason])).toEqual([
+      [C, "target returned HTTP 400: A method or alias with this name already exists in the service."],
+      [D, "target returned HTTP 400: A method or alias with this name already exists in the service."],
+    ]);
+    cfg = withTempEnvConfig({ envs: {}, jenkins: { ...JENKINS, profileEnvs: {} } });
+    ff = fakeFetch([...jenkinsBase([42]), ...buildRoutes(42, ALIAS_BUILD, "FAILURE")]).install();
+    const r = await runCommand(runCmd, ["--profile", "devacme_qaacme", "--module", "AD_Method", "--ids", `${C},${D}`, "--yes", "--quiet"]);
+    const err = r.envelope?.error;
+    expect(err?.code).toBe("MIGRATE_RUN_FAILED");
+    expect(err?.message).toContain(`${C} (AUTOMATION_CHAIN_DEFINITION): target returned HTTP 400: A method or alias with this name already exists`);
+    expect(err?.message).toContain("A migration does not carry an alias");
+    expect(err?.message).toContain("wi-impl ad find --exact <name>");
+    expect((err?.details as any).failedEntities).toHaveLength(2);
   });
 
   test("H8: background mode with unknown envs is outcome BACKGROUND, not MIGRATE_RUN_FAILED", async () => {

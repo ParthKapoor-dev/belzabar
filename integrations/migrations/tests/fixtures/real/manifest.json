@@ -125,6 +125,31 @@
     "status": 200
   },
   {
+    "file": "build-3228-console-0.txt",
+    "env": "acme-dev",
+    "capturedAt": "2026-12-16T06:40:32.284Z",
+    "bytes": 33033,
+    "source": {
+      "build": 3228,
+      "start": 0,
+      "X-Text-Size": "35103",
+      "X-More-Data": null
+    },
+    "endpoint": "https://jenkins.example.com/job/Deployments/job/Expertly/job/Database/job/expertly.db-migration/3228/logText/progressiveText?start=0",
+    "status": 200
+  },
+  {
+    "file": "build-3228.json",
+    "env": "acme-dev",
+    "capturedAt": "2026-12-16T06:40:31.673Z",
+    "bytes": 3572,
+    "source": {
+      "build": 3228
+    },
+    "endpoint": "https://jenkins.example.com/job/Deployments/job/Expertly/job/Database/job/expertly.db-migration/3228/api/json",
+    "status": 200
+  },
+  {
     "file": "job-parameters.json",
     "env": "acme-dev",
     "capturedAt": "2026-09-27T17:19:48.039Z",
