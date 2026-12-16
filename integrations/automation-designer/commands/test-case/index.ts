@@ -729,7 +729,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
           c.status === "ERROR"
             ? ` — ${c.error ?? c.failedStep?.parsedError.summary ?? "execution failed"}`
             : c.status === "FAIL"
-              ? ` — ${c.assertions.results.filter((r) => !r.pass).map((r) => `${r.expectation} (${r.reason})`).join("; ")}`
+              ? ` — ${[...(c.expectedFailure?.reason ? [c.expectedFailure.reason] : []), ...c.assertions.results.filter((r) => !r.pass).map((r) => `${r.expectation} (${r.reason})`)].join("; ")}`
               : "";
         const line = `${c.status.padEnd(11)} ${c.name} (${c.assertions.passed}/${c.assertions.total} assertions)${why}`;
         if (c.status === "PASS") ui.success(line);

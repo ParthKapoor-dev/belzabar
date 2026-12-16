@@ -116,6 +116,13 @@ separate git repo and sync to any env):
     "inputs": { "name": "World" },
     "assertions": [ { "output": "greetingOut", "op": "eq", "expected": "Hello World" } ]
   }
+  A case that checks a refusal adds "expect": {"status": 400, "message": "…"}
+  (either or both): run-suite --wait and `ad test --case` then PASS it when
+  the run is refused with that HTTP status and a message containing that text,
+  and FAIL it when the method succeeds or refuses otherwise (data.cases[]
+  .expectedFailure {expected, actual, pass, reason?}). The server cannot score
+  a refusal (its own run reports ERROR), so wi-impl stores it as an assertion
+  that is never true: #{'expected failure'} eq '{"status":400,…}'.
   "op" is eq, neq (or ne), gt, lt, contains or notContains; "output" may carry
   a path and .size() ("rows[0].label", "rows.size()"). "expected" is a scalar,
   or with eq / neq a list or {}.
@@ -153,9 +160,9 @@ zeros; the suite's executionStatus stays PASS even when an assertion fails, and
 no case carries a result. Use --wait to see results: data {mode:"wait", total,
 passed, failed, errored, notChecked, cases[{id, name, status, execution, outputs,
 assertions{total, passed, failed, results}, unevaluated, warnings?, failedStep?,
-error?}]}. Assertions wi-impl cannot evaluate (raw SpEL other than the stored
-forms above) are listed in `unevaluated`, and the case is NOT_CHECKED, never
-PASS. Inputs stored as `{}` ("no value", which every method save writes into
+error?, expectedFailure?}]}. Assertions wi-impl cannot evaluate (raw SpEL
+other than the stored forms above) are listed in `unevaluated`, and the case
+is NOT_CHECKED, never PASS. Inputs stored as `{}` ("no value", which every method save writes into
 cases that did not set an input) run as null, the way the AD screen runs them.
 
 Examples:

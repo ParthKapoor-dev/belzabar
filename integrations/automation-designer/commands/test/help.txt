@@ -46,7 +46,11 @@ Flags:
                         Any other assertion (raw SpEL) cannot be checked here: the
                         run then exits 1 with AD_TEST_NOT_CHECKED, never ok:true.
                         Inputs stored as `{}` ("no value") run as null, as in the AD
-                        screen. Cannot be combined with --inputs.
+                        screen. A case with "expect": {status?, message?} expects a
+                        refusal: the run passes when it fails with that HTTP status
+                        and a message containing that text (data.expectedFailure);
+                        a success or another refusal is AD_TEST_EXPECTATION_FAILED.
+                        Cannot be combined with --inputs.
   --cases <FILE>        Run the method once per case in FILE: a JSON array, or JSONL
                         (one object per line), of {name?, inputs?, expect?[]} where
                         expect uses the --expect syntax. --input and --expect apply

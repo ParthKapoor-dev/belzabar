@@ -7,6 +7,7 @@ Output expectations for `ad test --expect`, and the persisted test cases behind
 |---|---|
 | `expect.ts` | `--expect` parsing and evaluation (`parseExpectation`, `evaluateExpectations`) and the conversion to and from stored assertions. |
 | `case-file.ts` | The UI wire encoding ↔ a git-friendly case file (`caseFromWire`, `caseToWire`, `diffCases`, `serializeCaseFile`, `caseFileName`). |
+| `expected-failure.ts` | A case's `expect: {status?, message?}` (the method should refuse): its stored form and its scoring (`checkExpectedFailure`). |
 | `files.ts` | The on-disk export layout (`methodDirFor`, `readMethodMeta`, `readCaseFiles`, `writeMethodDir`). |
 | `suite.ts` | A method's suite as case files (`fetchSuite`), contract checks against the method's inputs and outputs, verified writes (`createCase`, `updateCase`), and `planSync` / `applySync`. |
 | `cases-table.ts` | `ad test --cases`: parse a JSON-array/JSONL cases file, resolve every row's inputs up front, run one inline test per case (`runCases`): with `--compare-published` each case on the published copy right after, a tool error (auth / network / gateway) retried once and counted apart (`isToolError`), a progress callback per case. |
@@ -37,12 +38,23 @@ wrote before score ERROR on the server; they read back raw and `legacyAssertionP
 them. `run-suite` reports a case NOT_CHECKED (never PASS) when an assertion cannot be evaluated
 locally, and runs inputs stored as `{}` ("no value") as null (`runnableInputs`).
 
+## Expected failures
+
+A case that checks a guard carries `expect: {status?, message?}`: it passes when the run is
+refused with that HTTP status (the failing step's exit code) and a failure message containing
+that text, and fails (never ERROR) when the method succeeds or refuses otherwise. The server
+cannot score it: its scoring route (the AD screen's `POST /chain/test/execute/{uuid}`) answers a
+refused run with HTTP 400 and evaluates no assertion (live 2026-12-16). So wi-impl scores it, in
+`run-suite --wait` and `ad test --case`, and stores it with the case as one assertion that is
+never true, `#{'expected failure'} eq '{"status":400,…}'`, read back into `expect`. The
+server's own run then scores a run that succeeds as FAIL; a refusal stays ERROR there.
+
 ## Case files and the export layout
 
 ```
 <root>/<Category>/<method>/
   method.json        {name, category, uuids: {<env>: <chainUuid>}, inputs: {key: type}, outputs: [key]}
-  cases/<case>.json  {name, description, inputs{fieldCode: value}, inputExtras?, assertions[{output, op, expected} | {expression}]}
+  cases/<case>.json  {name, description, inputs{fieldCode: value}, inputExtras?, expect?{status?, message?}, assertions[{output, op, expected} | {expression}]}
 ```
 
 `export` without `--dir` prints `{chainUuid, env, method, total, cases}` as plain JSON instead

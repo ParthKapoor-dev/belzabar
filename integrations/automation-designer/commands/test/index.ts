@@ -24,6 +24,7 @@ import {
   type ExpectationResult,
 } from "../../lib/test-cases/expect";
 import { parseCaseInput, runnableInputs } from "../../lib/test-cases/case-file";
+import { checkExpectedFailure, runOutcome, type ExpectedFailure, type ExpectedFailureResult } from "../../lib/test-cases/expected-failure";
 import { caseFailure, readCases, resolveCaseInputs, runCases, type CaseResult, type CasesSummary } from "../../lib/test-cases/cases-table";
 import {
   asyncSteps,
@@ -116,6 +117,8 @@ interface TestMethodData {
   /** Server-side run times in ms (executionTime / totalExecutionTime). */
   timing: RunTiming;
   expectations?: ExpectationBlock;
+  /** --case with `expect`: the expected refusal, scored against the run (A15). */
+  expectedFailure?: ExpectedFailureResult;
   compare?: CompareBlock;
   /** --repeat N: every run's times (the rest of data is the first run's). */
   repeat?: { runs: number; serverMs: RepeatStats | null; wallMs: RepeatStats };
@@ -155,7 +158,10 @@ function block(results: ExpectationResult[], unevaluated: string[] = []): Expect
   return b;
 }
 
-async function loadCase(path: string, warn: (m: string) => void): Promise<{ values: Record<string, unknown>; expectations: Expectation[]; unevaluated: string[] }> {
+async function loadCase(
+  path: string,
+  warn: (m: string) => void,
+): Promise<{ values: Record<string, unknown>; expectations: Expectation[]; unevaluated: string[]; expect?: ExpectedFailure }> {
   let text: string;
   try {
     text = await readFile(path, "utf-8");
@@ -175,7 +181,7 @@ async function loadCase(path: string, warn: (m: string) => void): Promise<{ valu
     if (isStructured(a)) expectations.push(expectationFromAssertion(a));
     else unevaluated.push(a.expression ?? "(no expression)");
   }
-  return { values: runnableInputs(c), expectations, unevaluated };
+  return { values: runnableInputs(c), expectations, unevaluated, ...(c.expect ? { expect: c.expect } : {}) };
 }
 
 function requireInputs(method: HydratedMethod, values: Record<string, unknown>, source: string): void {
@@ -319,12 +325,14 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
     let values: Record<string, unknown>;
     let expectations = a.expect.map(parseExpectation);
     let unevaluated: string[] = [];
+    let expectFailure: ExpectedFailure | undefined;
     if (a.caseFile) {
       const c = await loadCase(a.caseFile, context.warn);
       values = a.inputPairs.length > 0 ? { ...c.values, ...(await InputCollector.collect(draft.inputs.map((i) => ({ ...i, required: false })), undefined, a.inputPairs)) } : c.values;
       requireInputs(draft, values, a.caseFile);
       expectations = [...c.expectations, ...expectations];
       unevaluated = c.unevaluated;
+      expectFailure = c.expect;
     } else {
       values = await InputCollector.collect(draft.inputs, a.inputsFile, a.inputPairs);
     }
@@ -412,6 +420,10 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
       data.raw = { executionResult: run.executionResult };
     }
 
+    if (expectFailure) data.expectedFailure = checkExpectedFailure(expectFailure, runOutcome(run));
+    if (data.expectedFailure && !data.expectedFailure.pass) {
+      return failWithData("AD_TEST_EXPECTATION_FAILED", `The case expects a refusal: ${data.expectedFailure.reason}.`, data, { details: { expectedFailure: data.expectedFailure } });
+    }
     if (data.expectations && data.expectations.failed > 0) {
       const failed = data.expectations.results.filter((r) => !r.pass);
       return failWithData(
@@ -422,7 +434,8 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
       );
     }
     // a failed execution is a failed command (like `ad run` / `run-suites`), not ok:true.
-    if (!run.success) {
+    // a refusal the case expects is its pass, not a failed execution
+    if (!run.success && !data.expectedFailure?.pass) {
       const http = run.statusCode != null ? ` (HTTP ${run.statusCode})` : "";
       const where = run.failedStep ? ` at step ${run.failedStep.index}${http}: ${run.failedStep.parsedError.summary}` : http;
       const hint = run.failedStep?.hint ? ` ${run.failedStep.hint}` : "";
@@ -549,6 +562,11 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
       }
       for (const u of x.unevaluated ?? []) ui.warn(`NOT CHECKED  ${u} (wi-impl cannot evaluate it locally)`);
       ui.text(`${x.passed}/${x.total} passed`);
+    }
+    if (data.expectedFailure) {
+      const f = data.expectedFailure;
+      if (f.pass) ui.success(`PASS  refused as expected (status ${f.actual.status ?? "-"}: ${f.actual.message ?? ""})`);
+      else ui.error(`FAIL  ${f.reason}`);
     }
 
     if (data.raw) {

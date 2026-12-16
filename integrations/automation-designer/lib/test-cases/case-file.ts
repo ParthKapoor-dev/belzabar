@@ -14,10 +14,12 @@
 // Case file (one per test case; stable key order; env-free — no ids):
 //   { name, description, inputs: {fieldCode: actual},
 //     inputExtras?: {fieldCode: {defaultValue?, wrapper?, raw?}},
+//     expect?: {status?, message?},   (an expected failure: ./expected-failure.ts)
 //     assertions: [{output, op, expected} | {expression, mode?, conditions?}] }
 
 import { CliError, isObj, type Obj } from "@belzabar/core";
 import { assertionFromExpectation, assertionFromWire, assertionToWire, assertionValueProblem, assertOp, isStructured, parseExpectation, type CaseAssertion } from "./expect";
+import { expectedFailureFromWire, expectedFailureToWire, parseExpectedFailure, type ExpectedFailure } from "./expected-failure";
 
 interface InputExtra {
   /** Stored defaultValue, when it differs from the value. */
@@ -33,6 +35,8 @@ export interface CaseFile {
   description: string;
   inputs: Record<string, unknown>;
   inputExtras?: Record<string, InputExtra>;
+  /** The method is expected to refuse (A15): stored as a never-true assertion, scored by wi-impl. */
+  expect?: ExpectedFailure;
   assertions: CaseAssertion[];
 }
 
@@ -122,7 +126,13 @@ export function caseFromWire(wire: unknown): CaseFile {
     }
     if (Object.keys(extra).length > 0) extras[fc] = extra;
   }
-  const assertions = (Array.isArray(w.assertions) ? w.assertions : []).filter(isObj).map(assertionFromWire);
+  const assertions: CaseAssertion[] = [];
+  let expect: ExpectedFailure | undefined;
+  for (const a of (Array.isArray(w.assertions) ? w.assertions : []).filter(isObj)) {
+    const failure = expect ? null : expectedFailureFromWire(a);
+    if (failure) expect = failure;
+    else assertions.push(assertionFromWire(a));
+  }
   const file: CaseFile = {
     name: typeof w.name === "string" ? w.name : "",
     description: typeof w.description === "string" ? w.description : "",
@@ -130,6 +140,7 @@ export function caseFromWire(wire: unknown): CaseFile {
     assertions,
   };
   if (Object.keys(extras).length > 0) file.inputExtras = extras;
+  if (expect) file.expect = expect;
   return file;
 }
 
@@ -141,7 +152,9 @@ export function caseToWire(c: CaseFile): Obj {
     const defaultValue = extra.defaultValue === undefined ? value : extra.raw ? extra.defaultValue : encodeWrapper(extra.defaultValue, extra.wrapper);
     return { fieldCode: fc, value, defaultValue };
   });
-  return { name: c.name, description: c.description, inputs, assertions: c.assertions.map(assertionToWire) };
+  const assertions = c.assertions.map(assertionToWire);
+  if (c.expect) assertions.push(expectedFailureToWire(c.expect));
+  return { name: c.name, description: c.description, inputs, assertions };
 }
 
 /**
@@ -181,7 +194,8 @@ export function diffCases(a: CaseFile, b: CaseFile): Array<"name" | "description
   if ((a.description ?? "") !== (b.description ?? "")) out.push("description");
   if (canon([a.inputs, a.inputExtras ?? {}]) !== canon([b.inputs, b.inputExtras ?? {}])) out.push("inputs");
   // the server may return a case's assertions in another order: compare them as a set
-  const set = (x: CaseFile) => x.assertions.map(canon).sort();
+  // (an expected failure is stored as one of them)
+  const set = (x: CaseFile) => [...x.assertions.map(canon).sort(), canon(x.expect ?? null)];
   if (canon(set(a)) !== canon(set(b))) out.push("assertions");
   return out;
 }
@@ -194,13 +208,14 @@ export function serializeCaseFile(c: CaseFile): string {
     inputs: sortKeys(c.inputs),
   };
   if (c.inputExtras && Object.keys(c.inputExtras).length > 0) out.inputExtras = sortKeys(c.inputExtras);
+  if (c.expect) out.expect = { ...(c.expect.status !== undefined ? { status: c.expect.status } : {}), ...(c.expect.message !== undefined ? { message: c.expect.message } : {}) };
   out.assertions = c.assertions.map((a) =>
     isStructured(a) ? { output: a.output, op: a.op, expected: a.expected } : sortKeys(a),
   );
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-const CASE_KEYS = new Set(["name", "description", "inputs", "inputExtras", "assertions"]);
+const CASE_KEYS = new Set(["name", "description", "inputs", "inputExtras", "expect", "assertions"]);
 
 /**
  * Tidy a case file's inputExtras (L6): `raw` on a null input is dropped, so a null is stored as
@@ -275,6 +290,7 @@ export function parseCaseInput(json: unknown, source: string, warn?: (message: s
     assertions,
   };
   if (isObj(json.inputExtras) && Object.keys(json.inputExtras).length > 0) file.inputExtras = structuredClone(json.inputExtras) as Record<string, InputExtra>;
+  if (json.expect !== undefined) file.expect = parseExpectedFailure(json.expect, source);
   const stale = tidyInputExtras(file);
   if (stale.length > 0) {
     warn?.(`${source}: inputExtras for ${stale.map((k) => `'${k}'`).join(", ")} ignored: the case has no such input, so nothing stores them.`);

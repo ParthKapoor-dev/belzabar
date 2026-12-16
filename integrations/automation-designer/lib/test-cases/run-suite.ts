@@ -14,6 +14,7 @@
 
 import { evaluateExpectations, expectationFromAssertion, isStructured, legacyAssertionProblem, type Expectation, type ExpectationResult } from "./expect";
 import { runnableInputs } from "./case-file";
+import { checkExpectedFailure, errorOutcome, runOutcome, type ExpectedFailureResult } from "./expected-failure";
 import type { SuiteSnapshot } from "./suite";
 import { runInlineTest, type FailedStep } from "../test-run";
 import type { HydratedMethod } from "../types/common";
@@ -27,6 +28,8 @@ interface CaseRunResult {
    * PASS: ran and every assertion was evaluated and held. FAIL: an evaluated assertion failed.
    * ERROR: the execution failed (or could not start). NOT_CHECKED: ran, nothing evaluated failed,
    * but some assertions could not be evaluated locally (see `unevaluated`), so it is not a pass.
+   * A case with an expected failure (`expectedFailure`) passes only when the run is refused
+   * that way, and is FAIL (never ERROR) otherwise.
    */
   status: CaseStatus;
   execution: "SUCCESS" | "FAILED" | null;
@@ -38,6 +41,8 @@ interface CaseRunResult {
   warnings?: string[];
   failedStep?: FailedStep | null;
   error?: string;
+  /** The case's `expect` (an expected refusal), scored against the run. */
+  expectedFailure?: ExpectedFailureResult;
 }
 
 export interface SuiteRunSummary {
@@ -65,17 +70,25 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
       warnings.push(`input '${d.key}' is stored ${d.dropped.length + 1} times: run with ${JSON.stringify(d.kept)}, the row holding a value (also stored: ${d.dropped.map((v) => JSON.stringify(v)).join(", ")})`);
     }
     const base = { id: c.id, name: c.file.name, unevaluated, ...(warnings.length > 0 ? { warnings } : {}) };
+    const expect = c.file.expect;
     try {
       const run = await runInlineTest(method, runnableInputs(c.file));
       const results = evaluateExpectations(run.outputs, expectations);
       const passed = results.filter((r) => r.pass).length;
-      const status: CaseStatus = !run.success
-        ? "ERROR"
-        : passed < results.length
+      const refusal = expect ? checkExpectedFailure(expect, runOutcome(run)) : undefined;
+      const status: CaseStatus = refusal
+        ? !refusal.pass || passed < results.length
           ? "FAIL"
           : unevaluated.length > 0
             ? "NOT_CHECKED"
-            : "PASS";
+            : "PASS"
+        : !run.success
+          ? "ERROR"
+          : passed < results.length
+            ? "FAIL"
+            : unevaluated.length > 0
+              ? "NOT_CHECKED"
+              : "PASS";
       const row: CaseRunResult = {
         ...base,
         status,
@@ -84,15 +97,19 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
         assertions: { total: results.length, passed, failed: results.length - passed, results },
       };
       if (!run.success) row.failedStep = run.failedStep;
+      if (refusal) row.expectedFailure = refusal;
       cases.push(row);
     } catch (err) {
+      // the route's own refusal (e.g. a missing mandatory input: HTTP 400) can be the expected one
+      const refusal = expect ? checkExpectedFailure(expect, errorOutcome(err)) : undefined;
       cases.push({
         ...base,
-        status: "ERROR",
+        status: refusal?.pass && expectations.length === 0 && unevaluated.length === 0 ? "PASS" : refusal ? "FAIL" : "ERROR",
         execution: null,
         outputs: {},
         assertions: { total: expectations.length, passed: 0, failed: 0, results: [] },
         error: err instanceof Error ? err.message : String(err),
+        ...(refusal ? { expectedFailure: refusal } : {}),
       });
     }
   }
