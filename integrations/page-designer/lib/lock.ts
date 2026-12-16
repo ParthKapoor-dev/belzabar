@@ -23,7 +23,7 @@
 
 import { join } from "node:path";
 import { mkdir, readFile } from "node:fs/promises";
-import { BELZ_CONFIG_DIR, CliError, Config, writeSecureJson } from "@belzabar/core";
+import { BELZ_CONFIG_DIR, CliError, Config, lifecycle, writeSecureJson } from "@belzabar/core";
 import { pdApi } from "./api/index";
 import { invalidatePageCache } from "./cache";
 
@@ -89,9 +89,9 @@ export async function withLock<T>(pageId: string, fn: () => Promise<T>): Promise
   }
   heldInProcess.add(key);
   if (!outcome.acquired && !manual) {
-    process.stderr.write(
-      `ℹ  withLock: you already hold the lock on ${pageId} (another wi-impl run, or the page is open in your PD editor); ` +
-        `writing inside it and leaving it held.\n`,
+    lifecycle.warn(
+      `You already hold the lock on page ${pageId} (another wi-impl run, or the page is open in your PD editor); ` +
+        `wrote inside it and left it held.`,
     );
   }
   // Release only a lock this call took: never a manual one, never one already held.
@@ -108,10 +108,10 @@ async function runHeld<T>(pageId: string, key: string | null, fn: () => Promise<
       if (opts.release) {
         try {
           const { released } = await pdApi.releaseLock(pageId);
-          if (released !== true) process.stderr.write(`⚠️  withLock: the lock on ${pageId} may still be held (release was refused).\n`);
+          if (released !== true) lifecycle.warn(`The lock on page ${pageId} may still be held (the release was refused).`);
         } catch (err) {
           // Never let a release failure mask the business result or error.
-          process.stderr.write(`⚠️  withLock: release threw after fn: ${String(err)}\n`);
+          lifecycle.warn(`Releasing the lock on page ${pageId} failed: ${String(err)}`);
         }
       }
     }

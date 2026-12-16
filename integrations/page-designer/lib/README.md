@@ -47,7 +47,8 @@ Used by `save` and `preflight` in full, and by `publish` / `history restore` for
    the caller's own lock with HTTP 400; `acquireLock` then reads `pageLockDetails` and, when
    `lockedByCurrentUser`, writes inside that lock and never releases it (manual lock, another
    wi-impl run, or the user's own editor). Anyone else's lock → `PD_LOCKED` with
-   `details.holder`. The page cache is invalidated after every write.
+   `details.holder`. The page cache is invalidated after every write. Writing inside a held
+   lock, and a refused or failed release, are `lifecycle.warn` warnings (`meta.warnings`).
 3. `fetchFresh` inside the lock; `versionDrift` reports a concurrent change since the snapshot.
 4. `planSave` applies the overlay to a clone of the raw config
    ([`serialize/`](./serialize/README.md)).

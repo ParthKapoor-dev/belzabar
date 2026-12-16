@@ -3,13 +3,14 @@
 // the server accepts, the lock answers, and the revert form. If the server changes, re-capture and these fail loudly.
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "path";
-import { CliError } from "@belzabar/core";
+import { CliError, takeLibraryWarnings } from "@belzabar/core";
 import { fakeFetch, type FakeFetch, jsonFixtures, respond, type TempEnvConfig, withTempEnvConfig } from "@belzabar/core/testing";
 import { acquireLock, historyRestore, releaseLock } from "../../lib/api/client";
 import { replayOperations } from "../../lib/serialize/index";
 import { isVerifiedKeyShape } from "../../lib/serialize/paths";
 import type { RawConfiguration, RawPartialUpdateOperation } from "../../lib/types/wire";
 import { applyWireOps } from "./helpers/fake-pd";
+import { withLock } from "../../lib/lock";
 
 const WIRE = join(import.meta.dir, "../fixtures/wire");
 const load = jsonFixtures(WIRE);
@@ -100,6 +101,19 @@ describe("lock answers (live evidence)", () => {
     ]).install();
     const out = await acquireLock("0000000000000000000000000000d001");
     expect(out).toMatchObject({ acquired: false, heldByMe: true, lock: { lockedByCurrentUser: true, status: "ACQUIRED" } });
+  });
+
+  test("J4: withLock inside my own held lock warns through lifecycle.warn (meta.warnings), not a bare stderr line", async () => {
+    cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } }, activeEnv: "t-dev" });
+    ff = fakeFetch([
+      { method: "PUT", url: /pageLockAction=ACQUIRED/, response: answer(step("lock-acq2-reentrant")) },
+      { method: "GET", url: /\/pages\/\w+$/, response: respond({ status: 200, json: lock.getWhileLocked }) },
+    ]).install();
+    takeLibraryWarnings();
+    expect(await withLock("0000000000000000000000000000d001", async () => "wrote")).toBe("wrote");
+    const [warning, ...rest] = takeLibraryWarnings();
+    expect(rest).toEqual([]);
+    expect(warning).toContain("You already hold the lock on page 0000000000000000000000000000d001");
   });
 
   test("a free page acquires with 200 true", async () => {

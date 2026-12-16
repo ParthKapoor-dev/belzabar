@@ -8,7 +8,7 @@ import {
   type CommandResult,
   type HumanPresenterHelpers,
 } from "./command";
-import { printErr, prompts, renderHuman, renderLLM, setOutputMode } from "./ui";
+import { printErr, prompts, renderHuman, renderLLM, setOutputMode, takeLibraryWarnings } from "./ui";
 import { ui as theme, symbols, wordmark } from "./theme";
 import { verboseEnabled, vlog } from "./verbose";
 import { ENVELOPE_VERSION } from "./envelope";
@@ -661,6 +661,7 @@ export async function dispatchCommand(
   const startedAt = opts.globals?.startedAt ?? Date.now();
   const warnings: string[] = [];
   const commandName = args[0];
+  takeLibraryWarnings(); // only this run's lifecycle.warn calls belong to its envelope
 
   const listCommandsHuman = () => {
     console.log();
@@ -805,11 +806,13 @@ export async function dispatchCommand(
     }
 
     const result = await command.execute(parsedArgs, commandContext);
+    warnings.push(...takeLibraryWarnings());
     const envelope = toEnvelope(schema, commandName, result, startedAt, envForMeta, warnings, envSourceForMeta);
     return envelopeOutcome(outputMode, envelope, envelope.ok ? 0 : 1, command.presentHuman);
   } catch (error: unknown) {
     const normalizedError = normalizeError(error);
     const failureResult: CommandResult = { ok: false, error: normalizedError };
+    warnings.push(...takeLibraryWarnings());
     const envelope = toEnvelope(schema, commandName, failureResult, startedAt, envForMeta, warnings, envSourceForMeta);
     const exitCode = error instanceof CliError && error.exitCode > 0 ? error.exitCode : 1;
     return envelopeOutcome(outputMode, envelope, exitCode, command.presentHuman);

@@ -206,6 +206,30 @@ describe("human output streams", () => {
     expect(llm.envelope?.meta.warnings).toEqual(["from meta", "stale cache"]);
   });
 
+  test("J4: lifecycle.warn from library code lands in meta.warnings (success and failure), once", async () => {
+    const libWarn = (fail: boolean): CommandModule => ({
+      envAware: false,
+      execute: async (_a, ctx) => {
+        ctx.warn("from context");
+        lifecycle.warn("from library");
+        if (fail) throw new CliError("boom", { code: "BOOM" });
+        return ok(1);
+      },
+      presentHuman: (_e, ui) => ui.text("RESULT"),
+    });
+    lifecycle.warn("left over from an earlier run"); // never leaks into the next envelope
+    const llm = await runCommand(libWarn(false));
+    expect(llm.envelope?.meta.warnings).toEqual(["from context", "from library"]);
+    expect(llm.stderr).toBe("");
+    const failed = await runCommand(libWarn(true));
+    expect(failed.envelope?.error?.code).toBe("BOOM");
+    expect(failed.envelope?.meta.warnings).toEqual(["from context", "from library"]);
+    const human = await runCommand(libWarn(false), [], { llm: false });
+    expect(human.stdout).toBe("RESULT\n");
+    expect(human.stderr.match(/from library/g)).toHaveLength(1);
+    setOutputMode("human");
+  });
+
   test("spinner writes no frames or escape codes when stdout is not a TTY", async () => {
     const spinning: CommandModule = {
       envAware: false, // no default-env notice on stderr: this test is about the spinner

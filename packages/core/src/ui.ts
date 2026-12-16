@@ -217,6 +217,14 @@ export function renderLLM(envelope: CommandEnvelope<unknown>): void {
   console.log(JSON.stringify(envelope));
 }
 
+/** Warnings raised by library code (`lifecycle.warn`) since the runner last took them. */
+const libraryWarnings: string[] = [];
+
+/** Take (and clear) the warnings `lifecycle.warn` collected; the runner puts them in `meta.warnings`. */
+export function takeLibraryWarnings(): string[] {
+  return libraryWarnings.splice(0);
+}
+
 export const lifecycle = {
   intro(title: string): void {
     if (currentOutputMode === "llm") return;
@@ -250,6 +258,15 @@ export const lifecycle = {
     vlog(message);
     if (currentOutputMode === "llm") return;
     printErr(theme.faint(message));
+  },
+  /**
+   * A warning from library code that has no CommandContext (a PD lock left held). Like
+   * `context.warn`, it lands in the envelope's `meta.warnings` (`--llm`, so `2>/dev/null`
+   * loses nothing) and is printed on stderr after the result in human mode.
+   */
+  warn(message: string): void {
+    vlog(`warning: ${message}`);
+    libraryWarnings.push(message);
   },
   spinner(initialLabel: string) {
     if (currentOutputMode === "llm") {
