@@ -1,6 +1,7 @@
 // Read-side views over a HydratedPage. Used by `show`, `find-ad-methods` and
 // the recursive analyzer.
 
+import { isObj } from "@belzabar/core";
 import { formConfigs, targetVariable } from "./form-config";
 import { walkParsed } from "./parser/nodes";
 import type { HydratedPage, ParsedNode, PageHttpRequest, RawPageResponse } from "./types/common";
@@ -152,8 +153,12 @@ export function httpDetail(page: HydratedPage, index: number): HttpCallDetail | 
 }
 
 export interface VarDetail {
-  /** form-config: a form-builder's generated variable (its initialValue is the whole form). */
-  kind: "user-defined" | "derived" | "form-config";
+  /**
+   * form-config: a form-builder's generated variable (its initialValue is the whole form).
+   * generated: another editor-generated variable (`variables.generated`: a link's
+   * `$$navigationUrl…` builder, a `requestEvent…` / `$$navigationEvent…` slot).
+   */
+  kind: "user-defined" | "derived" | "form-config" | "generated";
   name: string;
   type: string | null;
   initialValue: unknown;
@@ -164,6 +169,48 @@ export interface VarDetail {
   bindingReferences: string[];
   /** form-config: the exp-form-builder nodes that render it. */
   builderNodeIds?: string[];
+  /**
+   * What fills the variable besides its own spec: the event handlers that
+   * assign it, with their code (a derived `return []` stub is often filled by
+   * a button's handler), and the HTTP calls whose handlers write it. Omitted
+   * when nothing does.
+   */
+  writers?: VarWriter[];
+}
+
+type VarWriter =
+  | ({ via: "event" } & Omit<EventHandler, "variable">)
+  | { via: "http"; callIndex: number; label: string; callId?: string; on: "success" | "error" | "inProgress" };
+
+function varWriters(page: HydratedPage, name: string): VarWriter[] {
+  const out: VarWriter[] = [];
+  for (const { variable, ...h } of eventHandlers(page)) if (variable === name) out.push({ via: "event", ...h });
+  for (const c of page.httpRequests) {
+    const base = { via: "http" as const, callIndex: c.index, label: c.label.trim(), ...(c.callId ? { callId: c.callId } : {}) };
+    if (c.successMappings.some((m) => m.variable === name)) out.push({ ...base, on: "success" });
+    if (errorVariables(c).includes(name)) out.push({ ...base, on: "error" });
+    if (c.inProgressVar === name) out.push({ ...base, on: "inProgress" });
+  }
+  return out;
+}
+
+function withWriters(page: HydratedPage, d: VarDetail): VarDetail {
+  const writers = varWriters(page, d.name);
+  return writers.length ? { ...d, writers } : d;
+}
+
+type GeneratedEntry = Record<string, unknown> & { name: string };
+
+/** `variables.generated` entries other than form configs (`formConfigs` reads those), with their index. */
+function generatedVariables(page: HydratedPage): Array<{ index: number; entry: GeneratedEntry }> {
+  const generated = (page.rawConfiguration as { variables?: { generated?: unknown } } | null)?.variables?.generated;
+  if (!Array.isArray(generated)) return [];
+  const forms = new Set(formConfigs(page).map((f) => f.variable));
+  const out: Array<{ index: number; entry: GeneratedEntry }> = [];
+  generated.forEach((e, index) => {
+    if (isObj(e) && typeof e.name === "string" && !forms.has(e.name)) out.push({ index, entry: e as GeneratedEntry });
+  });
+  return out;
 }
 
 function bindingLocations(page: HydratedPage, name: string): string[] {
@@ -181,7 +228,7 @@ function bindingLocations(page: HydratedPage, name: string): string[] {
 export function varDetail(page: HydratedPage, name: string): VarDetail | null {
   const v = page.variables.find((x) => x.name === name);
   if (v) {
-    return {
+    return withWriters(page, {
       kind: "user-defined",
       name: v.name,
       type: v.type,
@@ -191,11 +238,11 @@ export function varDetail(page: HydratedPage, name: string): VarDetail | null {
       filterFn: null,
       sideEffect: null,
       bindingReferences: bindingLocations(page, name),
-    };
+    });
   }
   const d = page.derived.find((x) => x.name === name);
   if (d) {
-    return {
+    return withWriters(page, {
       kind: "derived",
       name: d.name,
       type: null,
@@ -205,7 +252,7 @@ export function varDetail(page: HydratedPage, name: string): VarDetail | null {
       filterFn: d.filterFn,
       sideEffect: d.sideEffect,
       bindingReferences: bindingLocations(page, name),
-    };
+    });
   }
   const f = formConfigs(page).find((x) => x.variable === name);
   if (f) {
@@ -221,6 +268,21 @@ export function varDetail(page: HydratedPage, name: string): VarDetail | null {
       bindingReferences: f.builderNodeIds.length ? ["form-builder"] : [],
       builderNodeIds: f.builderNodeIds,
     };
+  }
+  const g = generatedVariables(page).find((x) => x.entry.name === name)?.entry;
+  if (g) {
+    const str = (x: unknown) => (typeof x === "string" ? x : null);
+    return withWriters(page, {
+      kind: "generated",
+      name,
+      type: str(g.type),
+      initialValue: g.initialValue ?? null,
+      from: Array.isArray(g.from) ? g.from.filter((x): x is string => typeof x === "string") : null,
+      spec: str(g.spec),
+      filterFn: str(g.filterFn),
+      sideEffect: typeof g.sideEffect === "boolean" ? g.sideEffect : null,
+      bindingReferences: bindingLocations(page, name),
+    });
   }
   return null;
 }
@@ -365,19 +427,99 @@ function deepStrings(v: unknown, out: string[] = []): string[] {
   return out;
 }
 
+// -------- event handlers (binding functions) ----------------------------------------
+
+interface EventHandler {
+  /** The variable the handler assigns (`this.x`, `pageContext.x`, `{%x%}`), when its target names one. */
+  variable: string | null;
+  /** The node that owns the handler: its id (or a form field's name) and component. */
+  nodeId: string;
+  component: string;
+  event: string;
+  /**
+   * Path of the handler entry from that node: `events.click[3]`, or deeper for
+   * a handler inside a prop (a table column's `cellLayout`).
+   */
+  field: string;
+  /** The handler's target string, as stored. */
+  target: string;
+  /** The rest of the entry: the code (`(function (data) {…})`), a pipe expression, a filter. */
+  code: string[];
+  /** Set when the handler is inside a form-builder config: the form's variable. */
+  form?: string;
+}
+
+/**
+ * Every event handler of the page: `events: {<event>: [[target, …code]]}` on
+ * layout nodes, on nodes nested inside their props (table cell layouts) and
+ * inside form-builder configs. A handler whose target names a variable is the
+ * function that fills it (often a derived variable whose own spec is a stub).
+ */
+export function eventHandlers(page: HydratedPage): EventHandler[] {
+  const out: EventHandler[] = [];
+  const walk = (v: unknown, field: string, owner: { nodeId: string; component: string }, form?: string): void => {
+    if (Array.isArray(v)) {
+      v.forEach((x, i) => walk(x, `${field}[${i}]`, owner, form));
+      return;
+    }
+    if (!isObj(v)) return;
+    const name = typeof v.name === "string" ? v.name : null;
+    const id = typeof v.id === "string" ? v.id : name?.startsWith("__") ? name : null;
+    if (name && id) {
+      owner = { nodeId: id, component: name };
+      field = "";
+    }
+    const at = (k: string) => (field ? `${field}.${k}` : k);
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "events" && isObj(x)) {
+        for (const [event, handlers] of Object.entries(x)) {
+          if (!Array.isArray(handlers)) continue;
+          handlers.forEach((h, i) => {
+            const entry = Array.isArray(h) ? h : [h];
+            if (typeof entry[0] !== "string") return;
+            out.push({
+              variable: targetVariable(entry[0]),
+              ...owner,
+              event,
+              field: `${at("events")}.${event}[${i}]`,
+              target: entry[0],
+              code: entry.slice(1).filter((c): c is string => typeof c === "string"),
+              ...(form ? { form } : {}),
+            });
+          });
+        }
+        continue;
+      }
+      walk(x, at(k), owner, form);
+    }
+  };
+  const layout = (page.rawConfiguration as { layout?: unknown } | null)?.layout;
+  walk(layout, "", { nodeId: page.layout.nodeId, component: page.layout.tagName });
+  for (const f of formConfigs(page)) walk(f.initialValue, "", { nodeId: f.builderNodeIds[0] ?? f.variable, component: "exp-form-builder" }, f.variable);
+  return out;
+}
+
 // -------- `show --find`: code and request matches ---------------------------------
 
 export interface CodeMatch {
   /**
-   * variable (initialValue), derived (spec, filterFn, from), http (any field
-   * of the call) or form (a form-builder config outside its node trees, which
-   * `findNodes` covers).
+   * variable (initialValue), derived (spec, filterFn, from), generated (an
+   * editor-generated variable: its spec, initialValue…), http (any field of
+   * the call), event (an event handler's target or code, see
+   * `eventHandlers`) or form (the rest of a form-builder config outside its
+   * node trees, which `findNodes` covers).
    */
-  where: "variable" | "derived" | "http" | "form";
-  /** Variable name, or the HTTP call's `#index label`. */
+  where: "variable" | "derived" | "generated" | "http" | "event" | "form";
+  /**
+   * Variable name, or the HTTP call's `#index label`; for an event handler the
+   * variable it assigns (else its target).
+   */
   name: string;
   /** The HTTP call's callId (http matches). */
   callId?: string;
+  /** The node owning the handler (event matches); `form` when it is inside a form-builder config. */
+  nodeId?: string;
+  form?: string;
   /** The field that matched (`spec`, `request.body`, `meta.serviceCall.callId`, …). */
   field: string;
   /** 1-based line within a multi-line value. */
@@ -406,9 +548,11 @@ function matchLines(value: string, ql: string): Array<{ line?: number; text: str
 
 /**
  * The non-layout half of `show --find`: a case-insensitive substring search
- * of variable initial values, derived variable code (spec, filterFn, from)
- * and every field of every HTTP call (callId, label, url, request body,
- * handlers, triggers, transform code, service-call meta).
+ * of variable initial values, derived variable code (spec, filterFn, from),
+ * editor-generated variables, every field of every HTTP call (callId, label,
+ * url, request body, handlers, triggers, transform code, service-call meta),
+ * every event handler's target and code (the binding functions that fill
+ * variables) and the rest of form-builder configs.
  */
 export function findInCode(page: HydratedPage, query: string): CodeMatch[] {
   const ql = query.trim().toLowerCase();
@@ -426,13 +570,22 @@ export function findInCode(page: HydratedPage, query: string): CodeMatch[] {
     if (d.filterFn) push({ where: "derived", name: d.name }, "filterFn", d.filterFn);
     push({ where: "derived", name: d.name }, "from", d.from.join(", "));
   }
+  for (const { entry } of generatedVariables(page)) {
+    const { name, ...rest } = entry;
+    for (const leaf of leaves(rest, "")) push({ where: "generated", name }, leaf.path, leaf.value);
+  }
   for (const c of page.httpRequests) {
     const base = { where: "http" as const, name: `#${c.index} ${c.label.trim()}`, ...(c.callId ? { callId: c.callId } : {}) };
     for (const leaf of leaves(c.raw, "")) push(base, leaf.path, leaf.value);
   }
+  for (const h of eventHandlers(page)) {
+    const base = { where: "event" as const, name: h.variable ?? h.target, nodeId: h.nodeId, ...(h.form ? { form: h.form } : {}) };
+    [h.target, ...h.code].forEach((s, i) => push(base, `${h.field}[${i}]`, s));
+  }
   for (const f of formConfigs(page)) {
     for (const leaf of leaves(f.initialValue, "initialValue")) {
-      if (!/\.layoutConfig(?:[.[]|$)/.test(leaf.path)) push({ where: "form", name: f.variable }, leaf.path, leaf.value);
+      // Node trees are `findNodes`'; event handlers are matched above.
+      if (!/\.(?:layoutConfig|events)(?:[.[]|$)/.test(leaf.path)) push({ where: "form", name: f.variable }, leaf.path, leaf.value);
     }
   }
   return out;

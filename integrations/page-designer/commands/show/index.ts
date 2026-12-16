@@ -368,7 +368,7 @@ interface ShowData {
   http?: Row[];
   /** One line per node: `<indent>name#id [sym] [ev]`. */
   components?: string[];
-  /** total = matches (layout nodes) + code (variables, derived code, HTTP calls). */
+  /** total = matches (layout nodes) + code (variables, derived/generated code, HTTP calls, event handlers). */
   find?: { query: string; total: number; matches: FoundNode[]; code: CodeMatch[] };
   varDetail?: VarDetail | null;
   httpDetail?: HttpCallDetail | null;
@@ -790,12 +790,18 @@ const command: CommandModule<ShowArgs, ShowData> = {
         );
         ui.info('Edit by id: {"nodes":{"update":[{"id":"<id>","props":{…}}]}} in `wi-impl pd save --overlay`.');
       }
-      ui.section(`Variables, derived code and HTTP calls matching "${data.find.query}" (${data.find.code.length})`);
+      ui.section(`Variables, event handlers and HTTP calls matching "${data.find.query}" (${data.find.code.length})`);
       if (data.find.code.length === 0) ui.text("None.");
       else {
         ui.table(
           ["Where", "Name", "Field", "Line", "Text"],
-          data.find.code.map((m) => [m.where, m.name, m.field, m.line ?? "", truncate(m.text, 80)]),
+          data.find.code.map((m) => [
+            m.where,
+            m.nodeId ? `${m.name} (node ${m.nodeId})` : m.name,
+            m.field,
+            m.line ?? "",
+            truncate(m.text, 80),
+          ]),
         );
       }
     }
@@ -818,7 +824,8 @@ const command: CommandModule<ShowArgs, ShowData> = {
       }
       if (v.builderNodeIds?.length) ui.kv("Form builder nodes", v.builderNodeIds.join(", "));
 
-      if (v.kind === "derived") {
+      if (v.kind === "generated" && v.initialValue !== null) ui.kv("Initial Value", JSON.stringify(v.initialValue, null, 2));
+      if (v.kind === "derived" || (v.kind === "generated" && v.from)) {
         ui.kv("Dependencies", (v.from ?? []).join(", "));
         ui.kv("Side Effect", v.sideEffect ? "Yes" : "No");
         if (v.spec) {
@@ -833,6 +840,14 @@ const command: CommandModule<ShowArgs, ShowData> = {
 
       if (v.bindingReferences.length > 0) {
         ui.kv("Used In", v.bindingReferences.join(", "));
+      }
+      for (const w of v.writers ?? []) {
+        if (w.via === "http") {
+          ui.kv("Written by", `HTTP #${w.callIndex} ${w.label} (on ${w.on})`);
+          continue;
+        }
+        ui.kv("Written by", `${w.component}#${w.nodeId} ${w.field}${w.form ? ` (form ${w.form})` : ""}`);
+        for (const c of w.code) ui.text(c);
       }
     }
 

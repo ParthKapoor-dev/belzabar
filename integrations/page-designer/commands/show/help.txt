@@ -61,16 +61,23 @@ Flags:
                       elements.operations key = <path>.props.<prop>), parentId
                       and index (for nodes.insert). Prefer editing by id:
                       {"nodes":{"update":[{"id":"<id>","props":{…}}]}}.
-                      find.code = everything outside the layout: variable
+                      find.code = every piece of code and data: variable
                       initial values, derived variable code (spec, filterFn,
-                      from) and every field of every HTTP call (callId, label,
+                      from), generated variables (a link's $$navigationUrl…
+                      builder), every field of every HTTP call (callId, label,
                       url, request body, success/error handlers, triggers,
-                      triggerFilter, transform code, service-call meta) and
-                      form-builder configs outside their node trees. Each
-                      code match has where (variable|derived|http|form), name,
-                      callId (http), field, line (multi-line values) and the
-                      matching text. find.total counts both lists. Not
-                      searched: styles.
+                      triggerFilter, transform code, service-call meta), every
+                      event handler's target and code (on nodes, in table
+                      cell layouts, in form-builder configs: the binding
+                      functions that fill variables) and the rest of
+                      form-builder configs. Each code match has where
+                      (variable|derived|generated|http|event|form), name (an
+                      event match: the variable the handler fills, else its
+                      target), callId (http), nodeId (event), field, line
+                      (multi-line values) and the matching text. To see what
+                      a request body sends, --find the variable it binds:
+                      the event match shows the handler that fills it.
+                      find.total counts both lists. Not searched: styles.
   --components        Show the layout tree, one line per node
                       (`<indent>name#id [sym] [ev]`).
   --tree              Show the full layout tree (one line per node) with node-kind badges
@@ -87,8 +94,15 @@ Flags:
                       entries carry `form`); the form variable itself is a
                       kind: form-config entry read by its builder node.
   --var-detail <name> Show full config for a specific variable or derived,
-                      or a form-builder config variable (kind: form-config,
-                      the whole form in initialValue, builderNodeIds).
+                      a form-builder config variable (kind: form-config,
+                      the whole form in initialValue, builderNodeIds) or
+                      another generated variable (kind: generated). writers
+                      lists what fills it: event handlers (via: event,
+                      nodeId, component, event, field, target, code: a
+                      derived `return []` stub is often filled by a button's
+                      handler) and HTTP calls (via: http, callIndex, label,
+                      callId, on: success|error|inProgress). Omitted when
+                      nothing writes it.
 
 Form builders: an exp-form-builder node keeps its whole form (fields, their
 node trees, handlers, [(value)] bindings) in a generated variable named by
