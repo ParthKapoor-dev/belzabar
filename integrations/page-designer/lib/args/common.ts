@@ -13,7 +13,7 @@ import type { FlagsSpec } from "@belzabar/core";
 
 /** `--force` on READ commands: bypass the local config cache. */
 export const PD_FORCE_FLAG = {
-  force: { type: "boolean" },
+  force: { type: "boolean", alias: ["--refresh"] },
 } as const satisfies FlagsSpec;
 
 /**

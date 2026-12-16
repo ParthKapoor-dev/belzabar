@@ -39,7 +39,7 @@ Flags:
                         stale), else the listings that worked
                         (pd.failedListings), else pd.source unavailable with
                         pd.error; a warning says which.
-  --refresh             Rebuild the method index (and the PD reference index).
+  --refresh, --force    Rebuild the method index (and the PD reference index).
   --help, -h            Show this help message.
 
 Global Flags:

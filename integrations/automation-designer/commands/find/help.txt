@@ -44,7 +44,7 @@ Flags:
                       call stores (meta.serviceCall); they are read from each
                       row's API contract (one request per row), only when
                       picked by name; serviceIdNote says when a row has none.
-  --refresh           Rebuild method index from API before searching (progress on stderr).
+  --refresh, --force  Rebuild method index from API before searching (progress on stderr).
   --limit <N>         Maximum matches (and --raw index rows) to return,
                       1-10000; totalMatches still counts every match.
                       (default: 20; a --category method listing is uncapped)

@@ -15,7 +15,7 @@ Subcommands:
 
 Flags:
   --type page|component  Restrict results to one entity type.
-  --refresh           Rebuild the index from the API.
+  --refresh, --force  Rebuild the index from the API.
   --limit <N>         Max rows (search default 20; list default all; max
                       1000). totalMatches / total report the count before it.
   --open              Open selected item in browser (pick mode only).

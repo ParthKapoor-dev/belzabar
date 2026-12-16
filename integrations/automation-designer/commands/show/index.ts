@@ -498,7 +498,7 @@ export const args = defineArgs({
     inputs: { type: "boolean" },
     services: { type: "boolean" },
     full: { type: "boolean" },
-    force: { type: "boolean" },
+    force: { type: "boolean", alias: ["--refresh"] },
     raw: { type: "boolean" },
     // `--service-detail N` is the documented spelling; `--step N` the original one.
     step: { type: "number", integer: true, min: 1, alias: ["--service-detail"] },

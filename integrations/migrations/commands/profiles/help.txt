@@ -11,7 +11,7 @@ DESCRIPTION
   at ~/.wi-impl/migrations/jenkins-profiles.json. Pass --refresh to force-fetch.
 
 FLAGS
-  --refresh           Bypass the local cache and re-fetch from Jenkins.
+  --refresh, --force  Bypass the local cache and re-fetch from Jenkins.
   --client <name>     Only list one client's profiles (case-insensitive; an
                       unknown name is MIGRATE_INVALID_CLIENT, listing the
                       clients Jenkins has).

@@ -94,7 +94,7 @@ export const args = defineArgs({
   command: "wi-impl pd find",
   positionals: [{ name: "query", variadic: true }],
   flags: {
-    refresh: { type: "boolean" },
+    refresh: { type: "boolean", alias: ["--force"] },
     open: { type: "boolean" },
     components: { type: "boolean" },
     limit: { type: "number", integer: true, min: 1, max: 1000 },

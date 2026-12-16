@@ -51,7 +51,7 @@ export const args = defineArgs({
     "ignore-case": { type: "boolean", alias: ["-i"] },
     draft: { type: "boolean" },
     published: { type: "boolean" },
-    refresh: { type: "boolean" },
+    refresh: { type: "boolean", alias: ["--force"] },
   },
   exclusive: [["category", "all", "method"], ["draft", "published"]],
   requireOneOf: [["category", "all", "method"]],

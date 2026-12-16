@@ -5,7 +5,7 @@ import type { MigrateProfilesArgs, MigrateProfilesData } from "../../lib";
 export const args = defineArgs({
   command: "wi-impl migrate profiles",
   flags: {
-    refresh: { type: "boolean" },
+    refresh: { type: "boolean", alias: ["--force"] },
     client: { type: "string" },
   },
 });

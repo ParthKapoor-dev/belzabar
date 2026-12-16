@@ -66,7 +66,7 @@ export const args = defineArgs({
     category: { type: "string" },
     all: { type: "boolean" },
     pd: { type: "boolean" },
-    refresh: { type: "boolean" },
+    refresh: { type: "boolean", alias: ["--force"] },
   },
   exclusive: [["category", "all"]],
 });

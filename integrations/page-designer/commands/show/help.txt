@@ -116,7 +116,7 @@ and --var-detail read inside it.
   --version <draft|published>
                       Read that copy of the page (default: what the input
                       names; a name → the DRAFT).
-  --force             Bypass cache and fetch fresh config.
+  --force, --refresh  Bypass cache and fetch fresh config.
   --raw               Include raw configuration string and source API fields.
   --open, -o          Open the editable draft URL in your default browser
                       (uses the draft id for pages, the component name for

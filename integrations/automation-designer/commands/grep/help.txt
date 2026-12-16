@@ -44,7 +44,7 @@ Flags:
   --ignore-case, -i     Case-insensitive match.
   --draft               Only drafts.
   --published           Only published methods.
-  --refresh             Rebuild the method index and retry bodies that failed.
+  --refresh, --force    Rebuild the method index and retry bodies that failed.
   --help, -h            Show this help message.
 
 Global Flags:

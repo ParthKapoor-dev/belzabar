@@ -93,7 +93,7 @@ Flags:
   --sql                   Include SQL text in step detail.
   --full                  Include expanded per-service logic details; with
                           --compact / --story nothing is cut.
-  --force                 Bypass cache and fetch a fresh method definition.
+  --force, --refresh      Bypass cache and fetch a fresh method definition.
   --raw                   Include the wire body (V1 or V2, as fetched) once.
   --open, -o              Open the editable draft URL in your default browser
                           (uses the draft uuid even when the input is the

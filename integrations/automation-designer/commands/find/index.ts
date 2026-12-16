@@ -275,7 +275,7 @@ export function rawIndex(index: MethodFinderIndex, limit: number): RawIndexView 
 }
 
 const FIND_FLAGS = {
-  refresh: { type: "boolean" },
+  refresh: { type: "boolean", alias: ["--force"] },
   raw: { type: "boolean" },
   open: { type: "boolean" },
   limit: { type: "number", integer: true, min: 1, max: 10000 },

@@ -14,7 +14,7 @@ Flags:
                       → ok:false PD_COMPLIANCE_FAILED (exit 1); components
                       that could not be inspected → isCompliant:null,
                       ok:false PD_COMPLIANCE_INCOMPLETE (exit 1).
-  --force             Re-read every page/component config (roots and every
+  --force, --refresh  Re-read every page/component config (roots and every
                       referenced component) instead of the local cache.
   --help, -h          Show this help message.
 
