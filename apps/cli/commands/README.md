@@ -9,7 +9,7 @@ needs beyond it.
 |------|---------|
 | `registry.ts` | Static, sorted registry of the folders below (help/desc imported as text so the binary embeds them) |
 | `cache/` | `wi-impl cache`: invalidate server-side cache entries; `prune-local` for stale local cache files |
-| `config/` | `wi-impl config get \| token \| edit` (passthrough: routes its own subcommands; spec in `args.ts`, shared summary in `summary.ts`, also used by `setup`) |
+| `config/` | `wi-impl config get \| token \| edit` (get also reads the logged-in user: `account.id`; passthrough: routes its own subcommands; spec in `args.ts`, shared summary in `summary.ts`, also used by `setup`) |
 | `envs/` | `wi-impl envs`: list configured environments and the active one, and the config.json read (an empty list warns with that path and `WI_IMPL_HOME`) |
 | `file/` | `wi-impl file get`: download a file a method generated (file-preview or /rest/api/files link) with the session |
 | `health/` | `wi-impl health --env <name>`: is the env up (front-end status without a login, then a login + probe with latency); a stopped env is ENV_UNAVAILABLE |

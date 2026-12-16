@@ -1,4 +1,4 @@
-wi-impl config get  :->  Show URL, user, password status, and cached-session status (never the token) for the active environment
+wi-impl config get  :->  Show URL, user, password status, cached-session status (never the token) and the logged-in user (account.id, email) for the active environment
 wi-impl config get --env qa  :->  Show config for a specific environment
 wi-impl config token  :->  Print the raw Bearer token to stdout (for scripting or clipboard copy)
 wi-impl config token --env qa  :->  Print the token for a specific environment

@@ -1,4 +1,5 @@
 import {
+  apiFetch,
   CliError,
   ok,
   Config,
@@ -39,6 +40,40 @@ interface ConfigGetData {
   /** ISO time the cached JWT expires, when it is a JWT with `exp`. */
   tokenExpiresAt: string | null;
   tokenExpired: boolean;
+  /**
+   * The logged-in platform user (`GET /rest/api/users/me`, logging in if needed): `id` is what
+   * the platform's own `*_by` columns hold. Null when it could not be read (`accountError`).
+   */
+  account: AccountInfo | null;
+  accountError?: { code: string; message: string };
+}
+
+interface AccountInfo {
+  id: number | null;
+  email: string | null;
+  fullName: string | null;
+  externalUuid: string | null;
+}
+
+const ACCOUNT_PATH = "/rest/api/users/me";
+
+/** The logged-in user, or why not: never fails `config get` (it also works offline). */
+async function readAccount(): Promise<{ account: AccountInfo | null; accountError?: { code: string; message: string } }> {
+  try {
+    const res = await apiFetch(ACCOUNT_PATH, { method: "GET", timeoutMs: 20_000 });
+    const body = (await res.json().catch(() => null)) as { user?: Record<string, unknown> } | null;
+    const u = body?.user;
+    if (!res.ok || !u || typeof u !== "object") {
+      return { account: null, accountError: { code: `HTTP_${res.status}`, message: `${ACCOUNT_PATH} answered HTTP ${res.status}${u ? "" : " without a user"}.` } };
+    }
+    const str = (v: unknown) => (typeof v === "string" ? v : null);
+    return {
+      account: { id: typeof u.id === "number" ? u.id : null, email: str(u.email), fullName: str(u.fullName), externalUuid: str(u.externalUuid) },
+    };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { account: null, accountError: { code: err.code ?? "UNHANDLED_EXCEPTION", message: err.message ?? String(e) } };
+  }
 }
 
 interface ConfigTokenData {
@@ -265,7 +300,7 @@ const command: CommandModule<ConfigArgs, ConfigData> = {
     return parseConfigArgs(argv);
   },
 
-  async execute(args) {
+  async execute(args, context) {
     // config is not env-aware (edit needs no env), so get/token check the selection themselves.
     if ((args.action === "get" || args.action === "token") && Config.envSource === "none") {
       throw noEnvSelectedError();
@@ -278,6 +313,8 @@ const command: CommandModule<ConfigArgs, ConfigData> = {
       const session = await loadSession();
 
       const passwordSource: "file" | "env" | "none" = fileEnv?.password ? "file" : "none";
+      const who = await readAccount();
+      if (who.accountError) context.warn(`Could not read the logged-in user: ${who.accountError.message}`);
 
       return ok<ConfigGetData>({
         action: "get",
@@ -288,6 +325,7 @@ const command: CommandModule<ConfigArgs, ConfigData> = {
         tokenPresent: !!session?.token,
         tokenExpiresAt: tokenExpiresAt(session?.token),
         tokenExpired: session?.token ? isTokenExpired(session.token, 0) : false,
+        ...who,
       });
     }
 
@@ -337,6 +375,7 @@ const command: CommandModule<ConfigArgs, ConfigData> = {
         [
           ["URL",      d.url],
           ["User",     d.user],
+          ["User id",  d.account?.id ?? "(unknown)"],
           ["Password", pwdLabel],
           ["Token",    tokenLabel],
         ]

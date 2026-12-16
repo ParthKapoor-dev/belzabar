@@ -89,6 +89,8 @@ function lookup(req: RecordedRequest): Response | null {
     if ((m = path.match(/^\/rest\/api\/automation\/chain\/([0-9a-f]{32})$/))) return json(`${AD}/real-v1/${m[1]}.v1.json`);
     if ((m = path.match(/^\/rest\/api\/automations\/(\d+)$/))) return json(`${AD}/definitions/${m[1]}.json`);
     if (path === "/rest/api/automation/services") return json(`${AD}/categories/automation-services.json`);
+    // `config get`'s account read: no capture (it holds a person); the keys config get reads.
+    if (path === "/rest/api/users/me") return jsonResponse({ user: { id: 1, email: "user-0001@example.test", fullName: "User 0001", externalUuid: "00000000-0000-0000-0000-000000000001" } });
     if ((m = path.match(/^\/rest\/api\/pagedesigner\/pages\/([0-9a-f]{32})$/))) return json(`${PD}/${m[1]}.json`);
   }
   if (u.origin === "https://tw.example.test") {

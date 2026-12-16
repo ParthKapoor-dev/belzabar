@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 import { CONFIG_FILE_PATH, reloadConfig } from "@belzabar/core";
-import { fakeFetch, runCommand, scratchDir, withTempEnvConfig, type FakeFetch, type TempEnvConfig } from "@belzabar/core/testing";
+import { fakeFetch, respond, runCommand, scratchDir, withTempEnvConfig, type FakeFetch, type TempEnvConfig } from "@belzabar/core/testing";
 import setup from "../commands/setup/index";
 import config from "../commands/config/index";
 
@@ -85,6 +85,7 @@ describe("wi-impl config get", () => {
   test("never prints the token; reports presence and expiry", async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
     cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test", token: jwt(exp) } } });
+    ff = fakeFetch({ "GET /rest/api/users/me": { user: { id: 2, email: "u@example.test", fullName: "U Ser", externalUuid: "e-1" } } }).install();
     const r = await runCommand(config, ["get"], { env: "t-dev" });
     expect(r.envelope?.ok).toBe(true);
     expect(r.stdout).not.toContain(jwt(exp));
@@ -93,6 +94,22 @@ describe("wi-impl config get", () => {
     expect((r.envelope?.data as any).token).toBeUndefined();
     const human = await runCommand(config, ["get"], { env: "t-dev", llm: false });
     expect(human.stdout + human.stderr).not.toContain(jwt(exp).slice(0, 40));
+  });
+
+  test("J11: shows the logged-in user's id (account); unreadable → account null and a warning, still ok", async () => {
+    cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
+    ff = fakeFetch({ "GET /rest/api/users/me": { user: { id: 2, email: "u@example.test", fullName: "U Ser", externalUuid: "e-1", boss: { id: 9 } } } }).install();
+    const r = await runCommand(config, ["get"], { env: "t-dev" });
+    expect((r.envelope?.data as any).account).toEqual({ id: 2, email: "u@example.test", fullName: "U Ser", externalUuid: "e-1" });
+    const human = await runCommand(config, ["get"], { env: "t-dev", llm: false });
+    expect(human.stdout).toMatch(/User id\s+2/);
+    ff.restore();
+    ff = fakeFetch({ "GET /rest/api/users/me": respond({ status: 500, text: "boom" }) }).install();
+    const down = await runCommand(config, ["get"], { env: "t-dev" });
+    expect(down.envelope?.ok).toBe(true);
+    expect((down.envelope?.data as any).account).toBeNull();
+    expect((down.envelope?.data as any).accountError).toMatchObject({ code: "HTTP_500" });
+    expect((down.envelope?.meta.warnings as string[])[0]).toContain("Could not read the logged-in user");
   });
 });
 
