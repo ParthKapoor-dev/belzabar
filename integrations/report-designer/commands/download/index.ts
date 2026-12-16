@@ -188,7 +188,8 @@ const command: CommandModule<DownloadArgs, DownloadData> = {
 
     // A presigned storage URL: no platform auth header.
     const fileName = serverFileName(fileUrl!);
-    const res = await httpRequest(fileUrl!, { method: "GET", timeoutMs: 0 });
+    // The read timeout is an idle deadline per chunk: a big file that keeps flowing is fine, a stalled one fails.
+    const res = await httpRequest(fileUrl!, { method: "GET" });
     if (!res.ok) {
       const reason = storeError(await res.text().catch(() => "")).replace(/\.+$/, "");
       throw new CliError(`Downloading the export failed: HTTP ${res.status}${reason ? `: ${reason}` : ""}.`, {

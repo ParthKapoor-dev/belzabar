@@ -524,6 +524,24 @@ describe("test-case export / sync", () => {
     expect(ad.ff.requests.every((q) => q.method === "GET")).toBe(true);
   });
 
+  test("J14: an export whose first suite read is empty reads once more and says so", async () => {
+    const server = fakeServer();
+    let reads = 0;
+    const suiteRoute = server.routes.find((r: any) => r.method === "GET" && String(r.url).includes("testsuite/service-chain"))!;
+    const full = suiteRoute.response as () => unknown;
+    suiteRoute.response = () => (++reads === 1 ? respond({ status: 200, text: "" }) : full());
+    wire(server);
+    const r = await run(["export", DRAFT]);
+    expect((r.envelope?.data as any).total).toBe(3);
+    expect(reads).toBe(2);
+    expect((r.envelope?.meta?.warnings as string[]).join("\n")).toContain("a second read found 3 case(s)");
+    // a suite that is really empty: read twice, still empty, said so
+    wire(fakeServer(null));
+    const empty = await run(["export", DRAFT]);
+    expect((empty.envelope?.data as any).total).toBe(0);
+    expect((empty.envelope?.meta?.warnings as string[]).join("\n")).toContain("no active test cases (read twice)");
+  });
+
   // A13: without --dir, export printed a MISSING_DIR envelope that `> backup.json` saved as the backup.
   test("export without --dir prints the suite JSON itself; bulk --file takes it back", async () => {
     wire();

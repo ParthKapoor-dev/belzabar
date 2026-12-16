@@ -260,6 +260,14 @@ export const lifecycle = {
     printErr(theme.faint(message));
   },
   /**
+   * Progress of a long wait (a slow request, a long batch): one stderr line in BOTH modes, so an
+   * agent (`--llm`, stdout = the envelope only) can tell a slow call from a hung one.
+   */
+  progress(message: string): void {
+    vlog(message);
+    printErr(currentOutputMode === "llm" ? message : theme.faint(message));
+  },
+  /**
    * A warning from library code that has no CommandContext (a PD lock left held). Like
    * `context.warn`, it lands in the envelope's `meta.warnings` (`--llm`, so `2>/dev/null`
    * loses nothing) and is printed on stderr after the result in human mode.

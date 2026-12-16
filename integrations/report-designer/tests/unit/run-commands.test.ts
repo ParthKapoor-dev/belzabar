@@ -92,6 +92,26 @@ describe("rd download", () => {
     expect(r.envelope?.data).toMatchObject({ fileName: "Orders - by day 'new' caf\u00e9 o.csv" });
   });
 
+  test("J14: a file download that stalls mid-body fails HTTP_TIMEOUT instead of hanging (it had no timeout)", async () => {
+    const enc = new TextEncoder();
+    rd.install([
+      {
+        method: "GET",
+        url: /^https:\/\/files\.example\.test\//,
+        response: () => new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode("Day,Total\n")); } }), { status: 200 }),
+      },
+    ]);
+    const prev = process.env.WI_IMPL_HTTP_TIMEOUT_MS;
+    process.env.WI_IMPL_HTTP_TIMEOUT_MS = "40";
+    try {
+      const r = await runCommand(download, [REPORT_ID, "--out", join(scratchDir("rd-dl"), "r.csv")], { env: RD_ENV });
+      expect(r.envelope?.error?.code).toBe("HTTP_TIMEOUT");
+    } finally {
+      if (prev === undefined) delete process.env.WI_IMPL_HTTP_TIMEOUT_MS;
+      else process.env.WI_IMPL_HTTP_TIMEOUT_MS = prev;
+    }
+  });
+
   test("a refused file passes the store's error text through (G7)", async () => {
     rd.install([
       {

@@ -1,4 +1,4 @@
-import { lookup, resolve4 } from "dns/promises";
+import { lookup, resolve4, resolve6 } from "dns/promises";
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { BELZ_CONFIG_DIR } from "../config";
@@ -7,6 +7,12 @@ import { vlog } from "../verbose";
 interface CacheEntry {
   ip: string;
   expires: number;
+  /**
+   * The host has no AAAA record, so plain fetch cannot hang on IPv6 and the request is not
+   * pinned: Bun reuses a connection only when no `tls` option is set, and a pinned request
+   * needs one (SNI), so every pinned request paid a fresh TCP + TLS handshake (~0.3 s).
+   */
+  v4only?: boolean;
 }
 
 const memCache = new Map<string, CacheEntry>();
@@ -20,6 +26,8 @@ const DISK_CACHE_PATH = join(CACHE_DIR, "dns.json");
 
 const ATTEMPTS = 4;
 const BACKOFF_MS = 150;
+/** How long the A answer waits for the AAAA one (see `CacheEntry.v4only`). */
+const AAAA_WAIT_MS = 1_500;
 
 function readDiskCache(): Record<string, CacheEntry> {
   try {
@@ -29,22 +37,22 @@ function readDiskCache(): Record<string, CacheEntry> {
   }
 }
 
-function loadCached(host: string): string | null {
+function loadCached(host: string): CacheEntry | null {
   const now = Date.now();
 
   const mem = memCache.get(host);
-  if (mem && mem.expires > now) return mem.ip;
+  if (mem && mem.expires > now) return mem;
 
   const entry = readDiskCache()[host];
   if (entry && entry.expires > now) {
     memCache.set(host, entry);
-    return entry.ip;
+    return entry;
   }
   return null;
 }
 
-function storeCached(host: string, ip: string): void {
-  const entry: CacheEntry = { ip, expires: Date.now() + TTL_MS };
+function storeCached(host: string, ip: string, v4only: boolean): void {
+  const entry: CacheEntry = { ip, expires: Date.now() + TTL_MS, ...(v4only ? { v4only } : {}) };
   memCache.set(host, entry);
   try {
     const all = readDiskCache();
@@ -84,25 +92,44 @@ export function evictIpv4Cache(host: string): void {
  * queries via c-ares; lookup() goes through getaddrinfo. They fail independently,
  * so try both before giving up.
  */
-type Ipv4Resolver = (host: string) => string | Promise<string>;
+type Resolved = { ip: string; v4only?: boolean };
+type Ipv4Resolver = (host: string) => string | Resolved | Promise<string | Resolved>;
 let resolverOverride: Ipv4Resolver | null = null;
 
 /**
- * Test seam: replace DNS resolution (and bypass the DNS cache) with `resolver`.
- * Pass `null` to restore real resolution. Used by core/testing `fakeFetch` so
- * the IPv4 pinning path runs without touching the network.
+ * Test seam: replace DNS resolution (and bypass the DNS cache) with `resolver`: an IP, or
+ * `{ip, v4only}` for a host without AAAA. Pass `null` to restore real resolution. Used by
+ * core/testing `fakeFetch` so the IPv4 pinning path runs without touching the network.
  */
 export function setIpv4ResolverForTesting(resolver: Ipv4Resolver | null): void {
   resolverOverride = resolver;
 }
 
-async function resolveIPv4(host: string): Promise<string> {
-  if (resolverOverride) return await resolverOverride(host);
+/**
+ * True only when DNS says the host has no AAAA record (ENODATA / ENOTFOUND for the AAAA query
+ * of a name that has an A record). Any other answer or failure keeps the request pinned.
+ */
+async function hasNoAaaa(host: string): Promise<boolean> {
+  const answer = resolve6(host).then(
+    (addresses) => addresses.length === 0,
+    (err: { code?: string }) => err?.code === "ENODATA" || err?.code === "ENOTFOUND",
+  );
+  // A slow AAAA answer must not delay the request: undecided keeps the pin.
+  const undecided = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), AAAA_WAIT_MS).unref?.());
+  return Promise.race([answer, undecided]);
+}
+
+async function resolveIPv4(host: string): Promise<Resolved> {
+  if (resolverOverride) {
+    const r = await resolverOverride(host);
+    return typeof r === "string" ? { ip: r } : r;
+  }
   const cached = loadCached(host);
   if (cached) {
-    vlog(`DNS HIT ${host} → ${cached}`);
+    vlog(`DNS HIT ${host} → ${cached.ip}${cached.v4only ? " (no AAAA)" : ""}`);
     return cached;
   }
+  const noAaaa = hasNoAaaa(host);
 
   let lastError: unknown;
 
@@ -110,9 +137,10 @@ async function resolveIPv4(host: string): Promise<string> {
     try {
       const [address] = await resolve4(host);
       if (address) {
-        storeCached(host, address);
-        vlog(`DNS RESOLVE ${host} → ${address} (resolve4, attempt ${attempt + 1})`);
-        return address;
+        const v4only = await noAaaa;
+        storeCached(host, address, v4only);
+        vlog(`DNS RESOLVE ${host} → ${address} (resolve4, attempt ${attempt + 1}${v4only ? ", no AAAA" : ""})`);
+        return { ip: address, v4only };
       }
     } catch (err) {
       lastError = err;
@@ -120,9 +148,10 @@ async function resolveIPv4(host: string): Promise<string> {
 
     try {
       const { address } = await lookup(host, { family: 4 });
-      storeCached(host, address);
-      vlog(`DNS RESOLVE ${host} → ${address} (lookup, attempt ${attempt + 1})`);
-      return address;
+      const v4only = await noAaaa;
+      storeCached(host, address, v4only);
+      vlog(`DNS RESOLVE ${host} → ${address} (lookup, attempt ${attempt + 1}${v4only ? ", no AAAA" : ""})`);
+      return { ip: address, v4only };
     } catch (err) {
       lastError = err;
     }
@@ -168,7 +197,10 @@ export async function prepareIpv4Fetch(
 
   let ip: string;
   try {
-    ip = await resolveIPv4(host);
+    const resolved = await resolveIPv4(host);
+    // No AAAA: nothing to dodge, and an unpinned request keeps its pooled connection.
+    if (resolved.v4only) return { url: originalUrl, init };
+    ip = resolved.ip;
   } catch (err) {
     vlog(`DNS FAILED ${host} — falling back to hostname`, { error: String(err) });
     return { url: originalUrl, init };

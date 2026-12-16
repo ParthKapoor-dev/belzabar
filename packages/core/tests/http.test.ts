@@ -13,7 +13,9 @@ import {
   isConnectPhaseError,
   DEFAULT_HTTP_TIMEOUT_MS,
   DEFAULT_HTTP_WRITE_TIMEOUT_MS,
+  setSlowNoticeForTesting,
 } from "../src/http/transport";
+import { prepareIpv4Fetch, setIpv4ResolverForTesting } from "../src/http/dns";
 import { apiError, ensureApiOk, expectJson, httpError, readJsonOrNull, summarizeBody, expectFound } from "../src/http/errors";
 import { redactSecrets, redactString, REDACTED } from "../src/http/redact";
 import { CliError } from "../src/command";
@@ -146,6 +148,44 @@ describe("transport", () => {
     const res = await httpRequest("https://lb.test/ping");
     expect(await res.json()).toEqual({ pong: true });
     expect(ff.requests.map((r) => r.wireUrl)).toEqual(["https://127.0.0.2/ping", "https://lb.test/ping"]);
+  });
+
+  test("J14: a host with no AAAA record is not pinned (its connection can be reused); one with AAAA is", async () => {
+    ff = fakeFetch([{ url: /\/ping$/, response: { pong: true } }]).install();
+    setIpv4ResolverForTesting((host) => (host === "v4only.test" ? { ip: "127.0.0.9", v4only: true } : "127.0.0.9"));
+    const plain = await prepareIpv4Fetch("https://v4only.test/ping");
+    expect(plain.url).toBe("https://v4only.test/ping");
+    expect(plain.pinnedHost).toBeUndefined();
+    expect((plain.init as { tls?: unknown }).tls).toBeUndefined();
+    const pinned = await prepareIpv4Fetch("https://dual.test/ping");
+    expect(pinned).toMatchObject({ url: "https://127.0.0.9/ping", pinnedHost: "dual.test", init: { tls: { serverName: "dual.test" } } });
+    await httpRequest("https://v4only.test/ping");
+    expect(ff.requests.at(-1)!.wireUrl).toBe("https://v4only.test/ping");
+  });
+
+  test("J14: a request with no answer yet says 'still waiting' on stderr, also with --llm; a quick one says nothing", async () => {
+    setOutputMode("llm");
+    const lines: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+    setSlowNoticeForTesting({ firstMs: 20, repeatMs: 25 });
+    try {
+      ff = fakeFetch({
+        "GET https://slow.test/run*": async () => { await Bun.sleep(80); return { done: true }; },
+        "GET https://quick.test/run": { done: true },
+      }).install();
+      await httpRequest("https://quick.test/run");
+      expect(lines).toEqual([]);
+      await httpRequest("https://slow.test/run?access_token=SEKRET");
+      expect(lines.length).toBeGreaterThanOrEqual(2);
+      expect(lines[0]).toMatch(/^wi-impl: still waiting for HTTP GET https:\/\/slow\.test\/run\?access_token=\S+ \(0s; gives up at 60s\)$/);
+      expect(lines.join("\n")).not.toContain("SEKRET");
+      const after = lines.length;
+      await Bun.sleep(60);
+      expect(lines.length).toBe(after); // stops with the answer
+    } finally {
+      spy.mockRestore();
+      setSlowNoticeForTesting();
+    }
   });
 
   test("a network failure after the retry is HTTP_NETWORK_ERROR (not UNHANDLED)", async () => {

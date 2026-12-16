@@ -8,12 +8,12 @@ never hand-roll them.
 
 | File | Contents |
 |------|----------|
-| `transport.ts` | `httpRequest` (timeouts, IPv4 pinning, safe retry, one retry of a read on 502/503/504), `defaultTimeoutMs`, `resolveTimeoutMs`, `isConnectPhaseError`, `singleFlight`, `createLimiter`, `sleep`, `isReplayableBody` |
+| `transport.ts` | `httpRequest` (timeouts, IPv4 pinning, safe retry, one retry of a read on 502/503/504), `defaultTimeoutMs`, `resolveTimeoutMs`, `isConnectPhaseError`, `singleFlight`, `createLimiter`, `sleep`, `isReplayableBody`; "still waiting" progress lines (`setSlowNoticeForTesting`) |
 | `api.ts` | `apiFetch`: authenticated Expertly client |
 | `auth.ts` | Per-env sessions: `login`, `ensureSession`, `refreshSession`, `loadSession`, `jwtExpiry`, `isTokenExpired` |
 | `errors.ts` | Response → `CliError`: `httpError`, `apiError`, `ensureApiOk`, `expectJson`, `readJsonOrNull`, `expectFound`, `badJsonError`; safe bodies `summarizeBody`, `readBodySummary`, `readErrorBody`; a stopped env: `isEnvDownResponse`, `envUnavailableError` |
 | `redact.ts` | `redactSecrets`, `redactString`, `REDACTED` |
-| `dns.ts` | `prepareIpv4Fetch`, `evictIpv4Cache`, `setIpv4ResolverForTesting` (test seam) |
+| `dns.ts` | `prepareIpv4Fetch` (skips pinning for a host with no AAAA), `evictIpv4Cache`, `setIpv4ResolverForTesting` (test seam) |
 | `index.ts` | Re-exports all of the above |
 
 ## Data flow
@@ -50,6 +50,9 @@ Sessions live in `sessions/<env>.json` (0600). Login uses the read timeout. Erro
 - The timeout covers the response headers, then applies again as an idle deadline on each
   body chunk: a body that stalls mid-read rejects `res.text()` / `json()` with `HTTP_TIMEOUT`
   (`details.phase: "body"`). The timeout is raced, so it fires even if fetch ignores the abort.
+- A request still without an answer after 20 s prints `wi-impl: still waiting for <METHOD url>
+  (<n>s; gives up at <t>s)` on stderr, then every 60 s (`lifecycle.progress`: both modes, so an
+  agent reading only stdout's envelope can tell a slow call from a hung one).
 - A timed-out non-GET carries `details.mayHaveCompleted: true, retryable: false`, says the
   operation may still complete on the server, and is **never** retried.
 - A timed-out read (and a timed-out login) adds `WARMING_UP_HINT`: an env that was just started
@@ -68,6 +71,11 @@ Sessions live in `sessions/<env>.json` (0600). Login uses the read timeout. Erro
 Bun's `fetch` has no happy-eyeballs, so a host that advertises AAAA over a black-holed IPv6
 path hangs on a SYN that never completes. `prepareIpv4Fetch` resolves IPv4 itself and rewrites
 the URL to the IP, keeping `Host` and TLS SNI.
+
+A host with no AAAA record is not pinned (`v4only` in the cache, decided by a `resolve6` answer
+of ENODATA / ENOTFOUND within 1.5 s): plain fetch cannot hang on IPv6 there, and Bun reuses a
+connection only for requests without a `tls` option, which a pinned request needs for SNI. So
+pinning cost every request a fresh TCP + TLS handshake (~0.3 s each on a shared env).
 
 That makes the A-record query load-bearing, and flaky resolvers often refuse or time out on
 exactly that query. So `dns.ts` resolves through both `resolve4()` and `lookup()`, retries

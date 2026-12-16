@@ -19,7 +19,7 @@ Source of `@belzabar/core`. `index.ts` re-exports every runtime module below;
 | `command.ts` | `CommandModule`, `CommandContext`, `CommandEnvelope`, `ok` / `fail` / `failWithData`, `CliError` |
 | `registry.ts` | `CommandRegistry` (name → module + help.txt + desc.txt), `registryNames` (sorted), `registryModules`, `registryHelpResolver` |
 | `envelope.ts` | `ENVELOPE_VERSION` (`"2.0"`) |
-| `ui.ts` | `renderHuman` / `renderLLM`, `lifecycle` (intro/outro/spinner/notice/warn), `prompts`, output mode, `printErr`; `takeLibraryWarnings` (the runner moves `lifecycle.warn` calls into `meta.warnings`) |
+| `ui.ts` | `renderHuman` / `renderLLM`, `lifecycle` (intro/outro/spinner/notice/progress/warn), `prompts`, output mode, `printErr`; `takeLibraryWarnings` (the runner moves `lifecycle.warn` calls into `meta.warnings`) |
 | `confirm.ts` | `confirmWrite` (the one write gate) and `logWriteIntent` (the `[wi-impl <ns> write] {...}` stderr audit line) |
 | `cache.ts` | `Cache<T>`: env-scoped JSON file cache with soft/hard TTL; shared lifetimes |
 | `swr.ts` | Stale-while-revalidate: refresh locks and the detached `--force` re-run |
@@ -125,6 +125,8 @@ default table/object renderer) on stdout; errors and `meta.warnings` go to stder
   message goes to stderr. `lifecycle.warn(msg)` is the context-free `context.warn`: the runner
   adds it to `meta.warnings` (so an agent piping `2>/dev/null` still sees it), and human mode
   prints it on stderr after the result. Library code warns through it, never a bare stderr write.
+  `lifecycle.progress(msg)` is a stderr line in both modes (long waits: the transport's
+  "still waiting" lines).
 - `prompts` — `confirm`, `text`, `password`, `select`, `multiselect`; throw
   `INTERACTIVE_NOT_SUPPORTED` in `--llm` mode and `NO_TTY` without a TTY on stdin.
 - `HumanPresenterHelpers` — what `presentHuman` receives:

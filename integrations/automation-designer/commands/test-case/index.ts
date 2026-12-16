@@ -555,7 +555,17 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
 
       case "export": {
         const uuid = args.chainUuid!;
-        const [method, suite] = await Promise.all([fetchContract(uuid), fetchSuite(uuid)]);
+        const [method, firstRead] = await Promise.all([fetchContract(uuid), fetchSuite(uuid)]);
+        // An export once came back empty and worked on a retry: an empty suite is read once more.
+        let suite = firstRead;
+        if (suite.cases.length === 0) {
+          suite = await fetchSuite(uuid);
+          context.warn(
+            suite.cases.length === 0
+              ? `The method has no active test cases (read twice).`
+              : `The first read of the test suite came back empty; a second read found ${suite.cases.length} case(s).`,
+          );
+        }
         const category = method.category?.name ?? null;
         const meta: MethodMeta = {
           name: method.name,

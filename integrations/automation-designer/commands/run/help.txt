@@ -61,7 +61,10 @@ Notes:
     (redacted) to ~/.wi-impl/logs/errors/ and bodyFile names the file
     (body is then a summary).
   - Without --stream the call times out after 10 minutes; with --stream it
-    stays open for as long as the method runs.
+    stays open for as long as the method runs and keeps writing, and fails
+    with HTTP_TIMEOUT after 10 minutes without a line (it may still finish).
+  - A call still waiting after 20 s says so on stderr every minute
+    ("wi-impl: still waiting for …"), also with --llm.
 
 Examples:
   wi-impl ad run 40ba5566efa95b033ef7af8f7f30ee09 --env <env>

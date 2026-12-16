@@ -221,8 +221,9 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
         authMode: "Raw",
         ...(stream ? { headers: { Accept: "application/stream+json" } } : {}),
         body: multipart ? uploadForm(upload!.files, upload!.rest) : JSON.stringify(payload),
-        // Long-running methods; a stream stays open for as long as the method runs.
-        timeoutMs: stream ? "none" : AD_LONG_OP_TIMEOUT_MS,
+        // Long-running methods. For a stream the limit is an idle deadline between lines: it
+        // stays open as long as the method runs and keeps writing, but a dead one cannot hang.
+        timeoutMs: AD_LONG_OP_TIMEOUT_MS,
       });
       // error.message carries the method's own message and failing step; details.body is the
       // decoded (redacted) body, or, when long, details.bodyFile holds it whole.

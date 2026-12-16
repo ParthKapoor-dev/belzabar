@@ -30,6 +30,32 @@ export const DEFAULT_HTTP_TIMEOUT_MS = 60_000;
 /** Default timeout for every other method (ms): the server executes work (tests, SQL, publish). */
 export const DEFAULT_HTTP_WRITE_TIMEOUT_MS = 300_000;
 
+/** A request still waiting for its answer after this long says so on stderr, then every SLOW_REPEAT_MS. */
+const SLOW_NOTICE_MS = 20_000;
+const SLOW_REPEAT_MS = 60_000;
+let slowNotice = { firstMs: SLOW_NOTICE_MS, repeatMs: SLOW_REPEAT_MS };
+
+/** Test seam: when the "still waiting" progress lines start and repeat (defaults 20 s / 60 s). */
+export function setSlowNoticeForTesting(timing?: { firstMs: number; repeatMs: number }): void {
+  slowNotice = timing ?? { firstMs: SLOW_NOTICE_MS, repeatMs: SLOW_REPEAT_MS };
+}
+
+/** "still waiting" lines while a request has no answer: a slow call is not a hung one. */
+function startSlowNotice(label: string, timeoutMs: number): () => void {
+  const started = Date.now();
+  const limit = timeoutMs > 0 ? `; gives up at ${Math.round(timeoutMs / 1000)}s` : "; no time limit";
+  const say = () => lifecycle.progress(`wi-impl: still waiting for ${label} (${Math.round((Date.now() - started) / 1000)}s${limit})`);
+  let repeat: ReturnType<typeof setInterval> | null = null;
+  const first = setTimeout(() => {
+    say();
+    repeat = setInterval(say, slowNotice.repeatMs);
+  }, slowNotice.firstMs);
+  return () => {
+    clearTimeout(first);
+    if (repeat) clearInterval(repeat);
+  };
+}
+
 /** Per-call timeout: ms to wait for response headers; `0` or `"none"` disables it (streaming, long ops). */
 type TimeoutOption = number | "none";
 
@@ -136,6 +162,7 @@ async function fetchOnce(
       : null;
 
   const stop = vtime(label);
+  const stopSlow = startSlowNotice(label, timeoutMs);
   try {
     const res = await Promise.race([fetch(url, { ...init, signal: controller.signal }), timeoutPromise]);
     stop();
@@ -145,6 +172,7 @@ async function fetchOnce(
     if (timedOut) throw timeoutError(timeoutMs, label, method);
     throw err;
   } finally {
+    stopSlow();
     if (timer) clearTimeout(timer);
     callerSignal?.removeEventListener("abort", onCallerAbort);
   }

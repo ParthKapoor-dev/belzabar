@@ -44,7 +44,10 @@ Actions:
                                           method: AD_CONFIRMATION_REQUIRED without it)
   delete-suite <testSuiteId> [--yes]      Delete a test suite
   export <uuid> --dir <root> [--prune]    Write the suite to <root>/<Category>/<method>/
-                                          (method.json + cases/<name>.json); read-only
+                                          (method.json + cases/<name>.json); read-only.
+                                          An empty suite is read a second time (a
+                                          read once came back empty); either way a
+                                          warning says so.
   export <uuid>                           Without --dir: print the suite as JSON on stdout
                                           ({chainUuid, env, method, total, cases}), so
                                           `> backup.json` saves a backup that

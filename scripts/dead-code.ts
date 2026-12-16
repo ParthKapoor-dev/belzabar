@@ -35,7 +35,7 @@ const ALLOW: Record<string, string[]> = {
   // Test hooks: module state a unit test must reset or stub (core/testing drives the core ones).
   "packages/core/src/config/index.ts": ["reloadConfig"],
   "packages/core/src/http/dns.ts": ["setIpv4ResolverForTesting"],
-  "packages/core/src/http/transport.ts": ["setGatewayRetryDelayForTesting"],
+  "packages/core/src/http/transport.ts": ["setGatewayRetryDelayForTesting", "setSlowNoticeForTesting"],
   "integrations/automation-designer/lib/save/validation.ts": ["__setValidatorsForTests"],
   "integrations/automation-designer/lib/sql/api.ts": ["resetExecutableCategoryCache"],
   "integrations/teamwork/lib/api.ts": ["setTeamworkBackoffForTesting"],
