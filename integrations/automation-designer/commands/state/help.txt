@@ -1,7 +1,20 @@
-Usage: wi-impl ad state <uuid> [flags]
+Usage: wi-impl ad state <uuid> [<uuid> ...] [--envs <a,b,...>] [flags]
 
 Print draft/published linkage, versions, last-saved times, and whether the
 draft has unpublished changes.
+
+Several envs / several uuids (opt-in; one uuid on one env is unchanged):
+  --envs <a,b,...>    Run on each env (full names, or short names after the
+                      default env's prefix: qa = <project>-qa). Not with --env:
+                      it runs from the default env (WI_IMPL_ENV / defaultEnv).
+  Calls run concurrently (6 at a time), each env with its own session. data is
+  {envs | env, uuids, calls, okCount, failedCount, byEnv | byUuid}:
+  with --envs byEnv.<env>.<uuid>, with several uuids and no --envs
+  byUuid.<uuid>; each entry is {ok, data (the single call's data) | error
+  {code, message, details?}, warnings?}. A failed call (e.g. METHOD_NOT_FOUND
+  where the method was never migrated) is only that entry's error: the
+  envelope stays ok, and meta.warnings names the failures; ok:false
+  (FAN_OUT_FAILED, entries still in data) only when every call failed.
 
 Flags:
   --llm    Emit a JSON envelope with {ok, state, draftUuid, publishedUuid,
@@ -50,5 +63,7 @@ Notes:
     mode of `wi-impl ad diff` (it ignores internal and numeric ids; see
     `wi-impl ad diff --help`).
 
-Example:
+Examples:
   wi-impl ad state 4a1b2c3d... --llm | jq '.data'
+  wi-impl ad state 4a1b2c3d... 4e5f6a7b... --envs dev,qa,stage --llm
+  wi-impl ad state 4a1b2c3d... --envs qa --select 'data.byEnv.<project>-qa.4a1b2c3d....data.inSync'

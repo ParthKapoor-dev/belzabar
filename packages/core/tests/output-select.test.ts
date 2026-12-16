@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { fail as failResult, failWithData as failWithDataResult, ok as okResult, type CommandModule } from "../src/command";
 import { parseSelectPath, selectFromEnvelope } from "../src/output/select";
 import { parseGlobalFlags } from "../src/runner";
+import { defineArgs } from "../src/args";
 import { runCommand } from "../src/testing";
 import type { CommandEnvelope } from "../src/command";
 
@@ -139,4 +140,10 @@ describe("--select global flag", () => {
     expect(r.stdout).toBe("2\n");
     expect(r.stderr).toContain("warning: careful");
   });
+});
+
+test("a --select that reaches a command parser is skipped with its value (a global flag)", () => {
+  const spec = defineArgs({ command: "wi-impl t", positionals: [{ name: "q" }], flags: {} });
+  expect(spec.parse(["x", "--select", "data.rows"]).positionals.q).toBe("x");
+  expect(spec.parse(["--select=data", "x"]).positionals.q).toBe("x");
 });

@@ -1,4 +1,5 @@
 Usage: wi-impl ad show <UUID|URL|FILE> [flags]
+       wi-impl ad show <UUID> [<UUID> ...] --compact [--envs <a,b,...>] [flags]
 
 Display the structure and metadata of an Automation Designer method.
 The default view caches the parsed method (up to 1 hour). A cached copy is
@@ -45,6 +46,18 @@ Arguments:
   <UUID|URL|FILE>         The UUID of the method, a full AD URL
                           (e.g. https://dev.example.test/automation-designer/Category/426f97...),
                           or the path of a local method JSON file.
+
+Several methods / several envs (with --compact only; opt-in, one uuid on one
+env is unchanged):
+  --envs <a,b,...>        Read each method on each env (full names, or short
+                          names after the default env's prefix: qa =
+                          <project>-qa). Not with --env, --open or --version.
+  Calls run concurrently (6 at a time). data is {envs | env, uuids, calls,
+  okCount, failedCount, byEnv | byUuid}: with --envs byEnv.<env>.<uuid>, with
+  several uuids and no --envs byUuid.<uuid>; each entry is {ok, data (the
+  compact view) | error, warnings?}. A failed call is only that entry's error
+  (meta.warnings names it); FAN_OUT_FAILED when every call failed. To see what
+  differs between two envs, use the cross-env mode of `wi-impl ad diff`.
 
 Flags:
   --compact               One line per step: index, kind/service, description,
@@ -113,6 +126,7 @@ read also reads V2, and a cached copy of a method since seen deleted is refused.
 Examples:
   wi-impl ad show 1234-5678 --compact --llm
   wi-impl ad show 1234-5678 --compact --sql
+  wi-impl ad show 1234-5678 9abc-def0 --compact --envs dev,qa --llm
   wi-impl ad show ./new-method.json --story
   wi-impl ad show 1234-5678 --services
   wi-impl ad show 1234-5678 --service-detail 2

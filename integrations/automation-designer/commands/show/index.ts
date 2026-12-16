@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "fs";
-import { CliError, type CommandModule, Config, currentCacheEnv, defineArgs, ok, openUrlInBrowser, readJsonInputSync, triggerDetachedRefresh } from "@belzabar/core";
+import { CliError, type CommandModule, type CommandResult, Config, currentCacheEnv, defineArgs, ok, openUrlInBrowser, readJsonInputSync, triggerDetachedRefresh } from "@belzabar/core";
 import { CacheManager } from "../../lib/cache";
 import { ServiceHydrator } from "../../lib/hydrator";
 import { AD_V2_FLAG, apiVersionOf } from "../../lib/args/common";
@@ -40,6 +40,7 @@ import type {
 import type { V1RawMethodResponse } from "../../lib/types/v1-wire";
 import type { V2MethodResponse } from "../../lib/types/v2-wire";
 import { assertNotKnownDeleted, fetchMethodChecked, fetchViewMethod } from "../../lib/view-fetch";
+import { assertEnvsAlone, fanOut, isFanOut, parseEnvsFlag, presentFanOut, type FanOutData } from "../../lib/fan-out";
 
 // Moved to lib/method-view.ts (shared with --compact / --story); re-exported for callers/tests.
 export { flattenStepInputs, identityForStep };
@@ -69,6 +70,8 @@ interface ShowMethodArgs {
   target: ShowTarget;
   flags: ShowMethodFlags;
   apiVersion: "v1" | "v2";
+  /** J5: several uuids and/or `--envs` (with --compact): one compact view per env × uuid. */
+  multi?: { uuids: string[]; envs: string[] | null };
 }
 
 interface StepSummaryRow {
@@ -487,9 +490,10 @@ function looksLikeFile(input: string): boolean {
 export const args = defineArgs({
   command: "wi-impl ad show",
   positionals: [
-    { name: "uuid", required: true, missingCode: "MISSING_UUID", missingMessage: "Missing UUID argument." },
+    { name: "uuid", required: true, variadic: true, missingCode: "MISSING_UUID", missingMessage: "Missing UUID argument." },
   ],
   flags: {
+    envs: { type: "string" },
     ...AD_V2_FLAG,
     code: { type: "boolean" },
     sql: { type: "boolean" },
@@ -519,12 +523,26 @@ export function stepTableRows(steps: Array<{ orderIndex: number; kind: ParsedSte
   return steps.map(s => [s.orderIndex, `[${badgeForKind(s.kind)}]`, abbreviate(htmlToText(s.description ?? ""), 100), s.identity ?? "", (s.gates ?? []).join("; ")]);
 }
 
-const command: CommandModule<ShowMethodArgs, ShowData> = {
+const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = {
   parseArgs(argv) {
     const { positionals, flags: f } = args.parse(argv);
-    const target: ShowTarget = looksLikeFile(positionals.uuid)
-      ? { kind: "file", path: positionals.uuid }
-      : { kind: "uuid", uuid: resolveMethodRef(positionals.uuid) };
+    const refs = positionals.uuid;
+    const envs = parseEnvsFlag(f.envs);
+    let multi: ShowMethodArgs["multi"];
+    if (refs.length > 1 || envs) {
+      const why = refs.length > 1 ? "Several uuids" : "--envs";
+      if (!f.compact) {
+        throw new CliError(`${why} work with --compact only: wi-impl ad show <uuid...> --compact [--envs a,b].`, { code: "INVALID_ARGS" });
+      }
+      if (f.open || f.version !== undefined || refs.some(looksLikeFile)) {
+        throw new CliError(`${why} take method uuids, without --open or --version.`, { code: "INVALID_ARGS" });
+      }
+      multi = { uuids: [...new Set(refs.map((r) => resolveMethodRef(r)))], envs };
+    }
+    const first = refs[0]!;
+    const target: ShowTarget = looksLikeFile(first)
+      ? { kind: "file", path: first }
+      : { kind: "uuid", uuid: resolveMethodRef(first) };
     const flags: ShowMethodFlags = {
       code: f.code,
       sql: f.sql,
@@ -544,9 +562,15 @@ const command: CommandModule<ShowMethodArgs, ShowData> = {
     if (flags.version !== null && target.kind === "file") {
       throw new CliError("--version needs a method uuid, not a file.", { code: "INVALID_ARGUMENT" });
     }
-    return { target, flags, apiVersion: apiVersionOf(f) };
+    return { target, flags, apiVersion: apiVersionOf(f), ...(multi ? { multi } : {}) };
   },
-  async execute({ target, flags, apiVersion }, context) {
+  async execute({ target, flags, apiVersion, multi }, context) {
+    if (multi) {
+      assertEnvsAlone(multi.envs, context);
+      return fanOut({ envs: multi.envs, uuids: multi.uuids, context }, (uuid, ctx) =>
+        command.execute({ target: { kind: "uuid", uuid: uuid! }, flags, apiVersion }, ctx) as Promise<CommandResult<ShowData>>,
+      );
+    }
     let method: HydratedMethod;
     let source: ShowMethodData["source"];
     let cacheInfo: CacheInfo | undefined;
@@ -760,6 +784,10 @@ const command: CommandModule<ShowMethodArgs, ShowData> = {
     return ok<ShowData>(lean, { sourceVersion: method.sourceVersion });
   },
   presentHuman(envelope, ui) {
+    if (isFanOut(envelope.data)) {
+      presentFanOut(envelope, envelope.data, ui, (e, u) => command.presentHuman!(e as typeof envelope, u));
+      return;
+    }
     if (!envelope.ok) return;
     const payload = envelope.data as ShowData;
     if (payload.view === "story") {

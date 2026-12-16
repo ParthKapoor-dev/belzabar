@@ -2,6 +2,7 @@
 // same statement ran 20 s later. The PUBLIC-category lookup is now retried
 // once, a failed lookup is not cached, and the error says it was transient.
 import { afterEach, describe, expect, test } from "bun:test";
+import { Config } from "@belzabar/core";
 import { fakeFetch, respond, withTempEnvConfig, type FakeFetch, type TempEnvConfig } from "@belzabar/core/testing";
 import { fetchExecutableCategory, resetExecutableCategoryCache } from "../../lib/sql/api";
 import { buildSqlReadPayload } from "../../lib/sql/payload";
@@ -27,6 +28,19 @@ function setup(routes: Parameters<typeof fakeFetch>[0]) {
 const lookups = () => ff!.requests.filter((r) => CATEGORY.test(r.url)).length;
 
 describe("fetchExecutableCategory", () => {
+  test("the category is cached per env (J5: one process reads several envs)", async () => {
+    resetExecutableCategoryCache({ retryDelayMs: 0 });
+    cfg = withTempEnvConfig({ envs: { dev: { url: "https://dev.example.test" }, qa: { url: "https://qa.example.test" } }, activeEnv: "dev" });
+    ff = fakeFetch([
+      { method: "GET", url: /^https:\/\/dev\.example\.test\/.*chain\/category/, response: PUBLICS },
+      { method: "GET", url: /^https:\/\/qa\.example\.test\/.*chain\/category/, response: [{ id: 9, name: "Helpers", accessMode: "PUBLIC" }] },
+    ]).install();
+    expect((await Config.runInEnv("dev", fetchExecutableCategory)).category?.id).toBe(7);
+    expect((await Config.runInEnv("qa", fetchExecutableCategory)).category?.id).toBe(9);
+    expect((await Config.runInEnv("dev", fetchExecutableCategory)).category?.id).toBe(7);
+    expect(lookups()).toBe(2);
+  });
+
   test("a failed lookup is retried once", async () => {
     setup([
       { method: "GET", url: CATEGORY, once: true, response: respond({ status: 502, text: "bad gateway" }) },

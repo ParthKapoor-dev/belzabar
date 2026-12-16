@@ -86,6 +86,14 @@ Flags (run):
                       WI_IMPL_SQL_DEFAULT_DB (no built-in name: without them,
                       pass --db; SQL_DEFAULT_DB_NOT_FOUND).
                       selectedBy reports which one was used.
+  --envs <a,b,...>    Run the same read on each env (full names, or short
+                      names after the default env's prefix: qa = <project>-qa),
+                      concurrently. data = {envs, calls, okCount, failedCount,
+                      byEnv: {<env>: {ok, data (the single run's data) | error,
+                      warnings?}}}; --db and the default database resolve per
+                      env. A failed env is only that entry's error (the envelope
+                      stays ok, meta.warnings names it); FAN_OUT_FAILED when
+                      every env failed. Not with --env (runs from the default env).
   --typed             Return values with their JSON types: numbers, booleans,
                       null, arrays and json/jsonb as JSON (by default every
                       value is text: count "7", boolean "t"). The statement is
@@ -167,6 +175,7 @@ Examples:
   wi-impl ad sql dbs
   wi-impl ad sql run "select * from users limit 1"
   wi-impl ad sql run "select * from users limit 1" --db QA_DB
+  wi-impl ad sql run "select count(*) from users" --envs dev,qa,stage --select data.byEnv
   wi-impl ad sql run --file checks.sql --db QA_DB
   cat checks.sql | wi-impl ad sql run - --db QA_DB
   wi-impl ad sql update --file fix.sql --db WRITE_DB --env <env> --yes

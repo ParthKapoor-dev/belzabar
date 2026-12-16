@@ -1,1 +1,2 @@
 wi-impl ad state <uuid>  :->  Read-only: draft and published versions, each side's scope, last-saved times (updatedOn) and whether the draft has unpublished changes (logic fingerprints: no descriptions, no internal ids; no body; bodyDiffers: stored bodies differ even when the logic matches)
+wi-impl ad state <uuid> [<uuid> ...] --envs <a,b,...>  :->  The same for several methods and/or envs in one call, concurrently: data.byEnv.<env>.<uuid> (several uuids without --envs: data.byUuid.<uuid>); a method missing on one env is that entry's error

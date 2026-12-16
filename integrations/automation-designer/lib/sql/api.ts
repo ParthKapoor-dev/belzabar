@@ -85,12 +85,13 @@ export async function fetchSqlModifyOperation(): Promise<SqlModifyOperation> {
   return expectFound(await readJsonOrNull<SqlModifyOperation>(response), { notFoundCode: "SQL_EMPTY_RESPONSE", notFoundMessage: "The db_service endpoint answered with an empty body." });
 }
 
-let executableCategoryCache: Promise<ExecutableCategoryLookup> | null = null;
+/** Per env (a process may read several envs: `ad sql run --envs`). */
+const executableCategoryCache = new Map<string, Promise<ExecutableCategoryLookup>>();
 let categoryRetryDelayMs = 1500;
 
 /** Test-only: clears the per-process executable-category cache (and sets the retry delay). */
 export function resetExecutableCategoryCache(opts: { retryDelayMs?: number } = {}): void {
-  executableCategoryCache = null;
+  executableCategoryCache.clear();
   categoryRetryDelayMs = opts.retryDelayMs ?? 1500;
 }
 
@@ -103,12 +104,14 @@ export function resetExecutableCategoryCache(opts: { retryDelayMs?: number } = {
  *
  * A lookup that gives nothing (an HTTP error, or no PUBLIC category in the
  * answer) is retried once: it was seen to fail once on an env where it worked
- * seconds later. Only a found category is cached per process. With none, the
+ * seconds later. Only a found category is cached (per process and env). With none, the
  * caller fails with SQL_NO_EXECUTABLE_CATEGORY unless the template carries
  * its own category, and `failure` says why.
  */
 export async function fetchExecutableCategory(): Promise<ExecutableCategoryLookup> {
-  if (executableCategoryCache) return executableCategoryCache;
+  const env = Config.activeEnv.name;
+  const cached = executableCategoryCache.get(env);
+  if (cached) return cached;
 
   const attempt = (async (): Promise<ExecutableCategoryLookup> => {
     const first = await lookupExecutableCategory();
@@ -117,15 +120,13 @@ export async function fetchExecutableCategory(): Promise<ExecutableCategoryLooku
     const second = await lookupExecutableCategory();
     return second.category ? second : { category: null, failure: `${second.failure ?? first.failure} (tried twice)` };
   })();
-  executableCategoryCache = attempt;
-  attempt.then(
-    (r) => {
-      if (!r.category && executableCategoryCache === attempt) executableCategoryCache = null;
-    },
-    () => {
-      if (executableCategoryCache === attempt) executableCategoryCache = null;
-    },
-  );
+  executableCategoryCache.set(env, attempt);
+  const drop = () => {
+    if (executableCategoryCache.get(env) === attempt) executableCategoryCache.delete(env);
+  };
+  attempt.then((r) => {
+    if (!r.category) drop();
+  }, drop);
   return attempt;
 }
 

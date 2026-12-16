@@ -4,6 +4,7 @@ wi-impl ad sql tables [--schema <s>] [--like <part>] --db <name|id>  :->  List t
 wi-impl ad sql describe <table|schema.table> --db <name|id>  :->  Columns of one table: name, type, nullable, default, primaryKey; an unknown name lists the similar ones (SQL_TABLE_NOT_FOUND)
 wi-impl ad sql dbs  :->  List available SQL database configurations and auth types (and the default-DB resolution)
 wi-impl ad sql run "<query>" --db <name|id>  :->  Execute SELECT against a specific database
+wi-impl ad sql run "<query>" --envs <a,b,...>  :->  The same read on several envs at once (concurrent): data.byEnv.<env> = {ok, data | error}; a failed env is only its own entry's error
 wi-impl ad sql run "<query>" --typed  :->  Rows with JSON types (numbers, booleans, null, arrays, json) instead of text; SELECT / WITH / VALUES / TABLE only
 wi-impl ad sql explain "<query>"  :->  Query plan (EXPLAIN) of one statement: a read, or an INSERT/UPDATE/DELETE/MERGE (plain EXPLAIN never executes it); plan = lines
 wi-impl ad sql explain "<query>" --analyze [--buffers]  :->  EXPLAIN ANALYZE: executes the statement, so it must pass the read-only gate; adds timing {planningMs, executionMs}

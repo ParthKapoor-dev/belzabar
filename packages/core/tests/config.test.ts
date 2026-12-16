@@ -234,6 +234,21 @@ describe("default env", () => {
     expect(Config.envSource).toBe("flag");
   });
 
+  test("runInEnv scopes the env to the call tree: concurrent scopes each see their own, the selection is untouched (J5)", async () => {
+    cfg = withTempEnvConfig({ envs: { "t-a": { url: "https://a.test" }, "t-b": { url: "https://b.test" } }, defaultEnv: "t-b" });
+    const read = async (delay: number) => {
+      await new Promise((r) => setTimeout(r, delay));
+      return { name: Config.activeEnv.name, url: Config.baseUrl, explicit: Config.envWasExplicit };
+    };
+    const [a, b] = await Promise.all([Config.runInEnv("t-a", () => read(10)), Config.runInEnv("t-b", () => read(1))]);
+    expect(a).toEqual({ name: "t-a", url: "https://a.test", explicit: true });
+    expect(b).toEqual({ name: "t-b", url: "https://b.test", explicit: true });
+    expect(Config.activeEnv.name).toBe("t-b");
+    expect(Config.envWasExplicit).toBe(false);
+    expect(await Config.runInEnv("t-a", async () => Config.runInEnv("t-b", async () => Config.activeEnv.name))).toBe("t-b");
+    await expect(Config.runInEnv("nope", async () => 1)).rejects.toMatchObject({ code: "INVALID_ENV" });
+  });
+
   test("WI_IMPL_ENV beats config defaultEnv", () => {
     process.env.WI_IMPL_ENV = "t-a";
     cfg = withTempEnvConfig({ envs: { "t-a": { url: "https://a.test" }, "t-b": { url: "https://b.test" } }, defaultEnv: "t-b" });

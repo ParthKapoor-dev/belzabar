@@ -1,6 +1,7 @@
 wi-impl ad show <uuid|url>  :->  A method's steps, inputs, outputs and metadata (--compact: one line per step; --story: plain English)
 wi-impl ad show <uuid|url> --compact  :->  One line per step: kind/service, condition, loop, decoded SQL/code (abbreviated), inputs, outputs -> variables
 wi-impl ad show <uuid|url> --compact --sql --code  :->  Compact view plus the full decoded SQL / code bodies (`blocks`)
+wi-impl ad show <uuid> [<uuid> ...] --compact --envs <a,b,...>  :->  Compact views of several methods and/or on several envs in one call, concurrently: data.byEnv.<env>.<uuid> (several uuids without --envs: data.byUuid.<uuid>)
 wi-impl ad show <uuid|url> --compact --step <N>  :->  Compact line (nothing cut) and full body of one step
 wi-impl ad show <uuid|url> --story  :->  Plain-English approval template (inputs, outputs, steps tables, decoded code) as Markdown
 wi-impl ad show <file.json> --story  :->  Same for a local V2/V1 method body before create/save (nothing fetched)

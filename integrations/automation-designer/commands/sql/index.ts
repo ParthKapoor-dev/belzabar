@@ -1,5 +1,6 @@
 import { CliError, defineSubcommands, failWithData, ok, type CommandModule, type CommandResult } from "@belzabar/core";
 import { AD_YES_FLAG } from "../../lib/args/common";
+import { assertEnvsAlone, fanOut, isFanOut, parseEnvsFlag, presentFanOut, type FanOutData } from "../../lib/fan-out";
 import { subcommandHelp } from "../../lib/args/subcommand-help";
 import { fetchSqlDatabases } from "../../lib/sql/api";
 import {
@@ -48,6 +49,8 @@ interface SqlArgs {
   tui?: SqlTuiArgs;
   /** `tables`: --schema / --like; `describe`: the table (and its schema, from `schema.table`). */
   schema?: { schema?: string; like?: string; table?: string };
+  /** `run --envs a,b`: run on each env (data.byEnv); null/absent = the active env only. */
+  envs?: string[] | null;
 }
 
 interface SqlDbsData {
@@ -311,7 +314,7 @@ export const args = defineSubcommands(
     },
     run: {
       positionals: QUERY_POSITIONAL,
-      flags: { ...DB_FLAG, ...RAW_FLAG, ...FILE_FLAG, typed: { type: "boolean" } },
+      flags: { ...DB_FLAG, ...RAW_FLAG, ...FILE_FLAG, typed: { type: "boolean" }, envs: { type: "string" } },
     },
     explain: {
       positionals: QUERY_POSITIONAL,
@@ -575,7 +578,7 @@ async function runSqlBatch(
   );
 }
 
-const command: CommandModule<SqlArgs, SqlData> = {
+const command: CommandModule<SqlArgs, SqlData | FanOutData<SqlData>> = {
   // `tui` can start in, or switch to, update/insert/modify mode: always a write (explicit --env).
   writes: (a) => a.action === "update" || a.action === "insert" || a.action === "modify" || a.action === "tui",
   helpFor: (help, argv) => subcommandHelp(help, argv, "wi-impl ad sql"),
@@ -598,7 +601,14 @@ const command: CommandModule<SqlArgs, SqlData> = {
           if (parsed.flags.typed) buildTypedSql(sql);
         });
         const target = statements.length === 1 ? { query: statements[0]! } : { statements };
-        return { action: "run", ...target, db: parsed.flags.db, raw: parsed.flags.raw, ...(parsed.flags.typed ? { typed: true } : {}) };
+        return {
+          action: "run",
+          ...target,
+          db: parsed.flags.db,
+          raw: parsed.flags.raw,
+          ...(parsed.flags.typed ? { typed: true } : {}),
+          envs: parseEnvsFlag(parsed.flags.envs),
+        };
       }
       case "explain": {
         // with --analyze the statement must pass the read-only gate (ANALYZE really executes it);
@@ -651,7 +661,12 @@ const command: CommandModule<SqlArgs, SqlData> = {
         return { action: "tui", raw: false, db: parsed.flags.db, tui: parseTuiOptions(parsed.flags) };
     }
   },
-  async execute(args, context) {
+  async execute(args, context): Promise<CommandResult<SqlData | FanOutData<SqlData>>> {
+    if (args.envs) {
+      // J5: the same read on every env, concurrently → data.byEnv.<env>.
+      assertEnvsAlone(args.envs, context);
+      return fanOut({ envs: args.envs, uuids: null, context }, (_uuid, ctx) => command.execute({ ...args, envs: null }, ctx) as Promise<CommandResult<SqlData>>);
+    }
     const envDefault = sqlDefaultDb(context.env.name);
 
     if (args.statements && (args.action === "run" || args.action === "update" || args.action === "insert" || args.action === "modify")) {
@@ -865,6 +880,10 @@ const command: CommandModule<SqlArgs, SqlData> = {
     return ok(sessionSummary);
   },
   presentHuman(envelope, ui) {
+    if (isFanOut(envelope.data)) {
+      presentFanOut(envelope, envelope.data, ui, (e, u) => command.presentHuman!(e as typeof envelope, u));
+      return;
+    }
     const data = envelope.data as SqlData;
     if (data && "batch" in data) {
       ui.section(`${data.okCount} of ${data.statementCount} statements ran against '${data.database.nickname}'`);

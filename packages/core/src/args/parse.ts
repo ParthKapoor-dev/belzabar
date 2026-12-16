@@ -134,7 +134,7 @@ function parseWithSpec<S extends ArgsSpec>(spec: S, argv: readonly string[]): Pa
     if (key === undefined) {
       if ((GLOBAL_FLAGS as readonly string[]).includes(name)) {
         // The runner normally strips these; tolerate them if they reach us.
-        if ((name === "--env" || name === "-e") && inline === undefined) i++;
+        if ((name === "--env" || name === "-e" || name === "--select") && inline === undefined) i++;
         continue;
       }
       const suggestion = suggest(name, known);

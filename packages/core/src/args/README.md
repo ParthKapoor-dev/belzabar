@@ -41,7 +41,7 @@ const { flags, positionals } = args.parse(argv); // flags.step: number | undefin
 - Every command module exports its definition as `args`; the runner (`declaresFlag`) and the
   help/desc drift check (`checkCommandDocs` in `@belzabar/core/testing`) read it.
 - The runner owns `GLOBAL_FLAGS` (`--llm`, `--env`/`-e`, `-v`/`--verbose`, `--help`/`-h`,
-  `--help-full`); commands never declare them, except a command may declare `--verbose`.
+  `--help-full`, `--select`); commands never declare them, except a command may declare `--verbose`.
 - Error codes: `UNKNOWN_FLAG` (with a did-you-mean from `search.levenshtein`), `MISSING_VALUE`,
   `INVALID_VALUE`, `MISSING_FLAG`, `MISSING_ARGUMENT`, `UNEXPECTED_ARGUMENT`,
   `CONFLICTING_FLAGS`, `DUPLICATE_FLAG` (`details.values` names both), `UNKNOWN_SUBCOMMAND`,

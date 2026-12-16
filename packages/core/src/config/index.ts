@@ -15,6 +15,7 @@
 import { join } from "path";
 import { homedir } from "os";
 import { existsSync, readFileSync } from "fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { CliError } from "../command";
 import type { Environment } from "../types";
 import { hardenBelzHome, writeSecureJson } from "./fs";
@@ -163,8 +164,20 @@ function resolveDefault(): { name: string; source: EnvSource } {
 }
 
 let defaultEnv = resolveDefault();
-let activeEnvName = defaultEnv.name;
-let envSource: EnvSource = defaultEnv.source;
+let selectedEnvName = defaultEnv.name;
+let selectedEnvSource: EnvSource = defaultEnv.source;
+
+/** `Config.runInEnv` scopes: an async call tree with its own env, overriding the process-wide one. */
+const envScope = new AsyncLocalStorage<string>();
+
+/** The env name in effect here: the enclosing `runInEnv` scope's, else the process-wide selection. */
+function currentEnvName(): string {
+  return envScope.getStore() ?? selectedEnvName;
+}
+
+function currentEnvSource(): EnvSource {
+  return envScope.getStore() !== undefined ? "flag" : selectedEnvSource;
+}
 
 /**
  * Re-read `config.json` and the env vars, and rebuild the environment table.
@@ -177,9 +190,9 @@ export function reloadConfig(): void {
   trusted = trustedBelzEnv();
   environments = buildEnvironments(loaded.config);
   defaultEnv = resolveDefault();
-  if (envSource !== "flag" || !environments[activeEnvName]) {
-    activeEnvName = defaultEnv.name;
-    envSource = defaultEnv.source;
+  if (selectedEnvSource !== "flag" || !environments[selectedEnvName]) {
+    selectedEnvName = defaultEnv.name;
+    selectedEnvSource = defaultEnv.source;
   }
 }
 
@@ -215,9 +228,11 @@ function unknownEnvError(name: string, source: EnvSource): CliError {
 /** The active env, throwing the coded error if it is unusable (bad file, unknown default, no url). */
 function usableEnv(): Environment {
   if (loaded.error) throw loaded.error;
-  if (envSource === "none") throw noEnvSelectedError();
-  const env = environments[activeEnvName];
-  if (!env) throw unknownEnvError(activeEnvName, envSource);
+  const name = currentEnvName();
+  const source = currentEnvSource();
+  if (source === "none") throw noEnvSelectedError();
+  const env = environments[name];
+  if (!env) throw unknownEnvError(name, source);
   if (env.problem) {
     throw new CliError(`Invalid config: environment '${env.name}' ${env.problem}. Fix it with 'wi-impl config edit'.`, {
       code: "CONFIG_INVALID",
@@ -240,14 +255,14 @@ export const Config = {
         details: { env: name },
       });
     }
-    activeEnvName = name;
-    envSource = "flag";
+    selectedEnvName = name;
+    selectedEnvSource = "flag";
   },
 
   /** Drop an explicit selection: back to the default env (WI_IMPL_ENV > defaultEnv > the only env, else none). */
   resetActiveEnv(): void {
-    activeEnvName = defaultEnv.name;
-    envSource = defaultEnv.source;
+    selectedEnvName = defaultEnv.name;
+    selectedEnvSource = defaultEnv.source;
   },
 
   /**
@@ -256,11 +271,11 @@ export const Config = {
    * that switches env several times and must leave the caller's env intact.
    */
   captureActiveEnv(): () => void {
-    const name = activeEnvName;
-    const source = envSource;
+    const name = selectedEnvName;
+    const source = selectedEnvSource;
     return () => {
-      activeEnvName = name;
-      envSource = source;
+      selectedEnvName = name;
+      selectedEnvSource = source;
     };
   },
 
@@ -280,15 +295,36 @@ export const Config = {
   },
 
   /**
+   * Run `fn` with `name` as the active env for its whole async call tree only
+   * (AsyncLocalStorage): unlike `withEnv`, calls for different envs may run
+   * concurrently, and the process-wide selection is untouched. Everything that
+   * reads the env through `Config` (activeEnv, baseUrl, credentials, sessions,
+   * caches) sees `name` inside `fn`. INVALID_ENV if unknown. Do not call
+   * `setActiveEnv` inside `fn`: it changes the process-wide selection, not the scope.
+   */
+  runInEnv<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    if (!environments[name]) {
+      return Promise.reject(
+        new CliError(`Unknown environment: ${name}. Available: ${Object.keys(environments).join(", ")}`, {
+          code: "INVALID_ENV",
+          details: { env: name },
+        }),
+      );
+    }
+    return envScope.run(name, fn);
+  },
+
+  /**
    * The active env. Never throws: an unknown or missing default env yields a placeholder
    * (empty url; name `NO_ENV` when none is selected) — the coded error surfaces on
    * first use (baseUrl / credentials / assertUsable).
    */
   get activeEnv(): Environment {
+    const name = currentEnvName();
     return (
-      environments[activeEnvName] ?? {
-        name: activeEnvName,
-        project: activeEnvName === NO_ENV ? "" : deriveProject(activeEnvName),
+      environments[name] ?? {
+        name,
+        project: name === NO_ENV ? "" : deriveProject(name),
         baseUrl: "",
         credentials: { loginId: "", password: "" },
         problem: "is not configured",
@@ -303,12 +339,12 @@ export const Config = {
 
   /** Where the active env came from. */
   get envSource(): EnvSource {
-    return envSource;
+    return currentEnvSource();
   },
 
   /** True when the active env was chosen explicitly (`--env`), not defaulted (writes require this). */
   get envWasExplicit(): boolean {
-    return envSource === "flag";
+    return currentEnvSource() === "flag";
   },
 
   /** File-level config problem (malformed JSON / schema), or null. */

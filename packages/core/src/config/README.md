@@ -57,7 +57,10 @@ wi-impl at another one (a sandboxed agent's HOME holds no config).
 `envWasExplicit`, `configError`, `assertUsable()`, `baseUrl` / `cleanBaseUrl` / `loginId` /
 `password` (throw when the env is unusable), `getJenkins()`, `getTeamwork()`,
 `withEnv(name, fn)` (run on another env and restore the caller's selection exactly, even on
-throw) and `captureActiveEnv()` (a restore function for code that switches several times).
+throw), `captureActiveEnv()` (a restore function for code that switches several times) and
+`runInEnv(name, fn)`: `name` is the active env for `fn`'s async call tree only
+(AsyncLocalStorage), so calls on different envs can run concurrently and the process-wide
+selection is untouched (an explicit, `flag`-sourced env inside; the AD `--envs` reads use it).
 
 ## Environment variables
 
