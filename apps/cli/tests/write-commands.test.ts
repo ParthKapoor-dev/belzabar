@@ -74,6 +74,7 @@ const CASES: Case[] = [
   { owner: "integrations/report-designer", command: "copy", argv: [UUID, "--from-env", "a", "--dry-run"], kind: "reads" },
   // ── Teamwork / migrations / release ──
   { owner: "integrations/teamwork", command: "add-comment", argv: ["123", "--body", "hi"], kind: "writes" },
+  { owner: "integrations/teamwork", command: "attachments", argv: ["123", "--download", "out"], kind: "writesLocal" },
   { owner: "integrations/migrations", command: "run", argv: [], kind: "writes" },
   { owner: "integrations/release", command: "freeze", argv: [], kind: "writesLocal" },
   { owner: "integrations/release", command: "matrix", argv: [], kind: "writesLocal" },

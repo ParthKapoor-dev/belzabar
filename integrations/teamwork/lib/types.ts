@@ -73,3 +73,16 @@ export interface AddCommentResult {
   id: number;
   taskId: number;
 }
+
+/** A file attached to a task (v1 `/tasks/{id}/files.json`; v3 has no task files route). */
+export interface TeamworkAttachment {
+  id: number;
+  name: string;
+  /** Bytes. */
+  size: number;
+  /** Version number, used by the download route. */
+  version: number;
+  uploadedAt: string | null;
+  uploadedBy: string | null;
+  description: string;
+}

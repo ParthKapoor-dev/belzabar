@@ -7,6 +7,7 @@ exported `args` spec), `help.txt` (the command's documentation) and `desc.txt` (
 | Folder | Command | Lib it uses |
 |---|---|---|
 | `add-comment/` | `wi-impl tw add-comment` | `addComment`; gated by `confirmWrite`, `writes = true` |
+| `attachments/` | `wi-impl tw attachments` | `fetchTaskFiles`, `downloadTaskFile` (`--download <dir>`: `writesLocal`) |
 | `comments/` | `wi-impl tw comments` | `fetchComments` |
 | `items/` | `wi-impl tw items` | `extractTicketItems` |
 | `search/` | `wi-impl tw search` | `searchTasks` |

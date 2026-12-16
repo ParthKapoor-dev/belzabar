@@ -2,7 +2,7 @@ import { CliError, createLimiter, httpError, httpRequest, isReplayableBody, life
 import { ensureTeamworkAuth, refreshTeamworkAuth, teamworkBase, teamworkTaskUrl } from "./auth";
 import type {
   TeamworkTask, TeamworkTaskAssignee, TeamworkTag, TeamworkSubtask, TeamworkComment,
-  TeamworkTaskSearchResult, AddCommentResult,
+  TeamworkTaskSearchResult, AddCommentResult, TeamworkAttachment,
 } from "./types";
 
 // Teamwork adapter over @belzabar/core/http:
@@ -289,6 +289,59 @@ export async function fetchComments(
       fileCount: c.fileCount ?? 0,
     };
   });
+}
+
+// ── Attachments ──────────────────────────────────────────────────────────────
+
+// A task's files are not in any v3 task/comment answer, and v3 has no task files route
+// (`/projects/api/v3/tasks/<id>/files.json` is a 404); the v1 route lists them (unpaged).
+
+export async function fetchTaskFiles(taskId: number): Promise<TeamworkAttachment[]> {
+  const response = await teamworkFetch(`/tasks/${taskId}/files.json`);
+  if (!response.ok) throw await teamworkError(response, `Failed to list the files of task ${taskId}`);
+  const json = (await response.json()) as any;
+  const files: any[] = Array.isArray(json?.project?.files) ? json.project.files : [];
+  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return files.map((f) => {
+    const by = [f["uploaded-by-user-first-name"], f["uploaded-by-user-last-name"]].filter(Boolean).join(" ");
+    return {
+      id: num(f.id),
+      name: String(f.originalName ?? f.name ?? `file-${f.id}`),
+      size: num(f.size),
+      version: num(f.version) || 1,
+      uploadedAt: f["uploaded-date"] ?? null,
+      uploadedBy: by || null,
+      description: f.description ?? "",
+    };
+  });
+}
+
+const MAX_REDIRECTS = 5;
+
+/**
+ * The bytes of one task file. The site's download route redirects to a presigned storage URL:
+ * redirects are followed by hand so the `tw-auth` cookie goes only to the Teamwork site, never
+ * to the storage host.
+ */
+export async function downloadTaskFile(file: Pick<TeamworkAttachment, "id" | "version" | "name">): Promise<{ bytes: Uint8Array; contentType: string | null }> {
+  let response = await teamworkFetch(`/?action=viewFile&fileId=${file.id}&v=${file.version}`, { redirect: "manual" });
+  const site = new URL(teamworkBase()).origin;
+  for (let hop = 0; response.status >= 300 && response.status < 400; hop++) {
+    const location = response.headers.get("location");
+    await response.arrayBuffer().catch(() => undefined);
+    if (!location || hop >= MAX_REDIRECTS) {
+      throw new CliError(`Downloading ${file.name} (file ${file.id}): ${location ? "too many redirects" : "a redirect without a location"}.`, {
+        code: "TW_DOWNLOAD_FAILED",
+        details: { fileId: file.id, status: response.status },
+      });
+    }
+    const next = new URL(location, site);
+    response = next.origin === site
+      ? await teamworkFetch(next.toString(), { redirect: "manual" })
+      : await httpRequest(next.toString(), { method: "GET", redirect: "manual" });
+  }
+  if (!response.ok) throw await teamworkError(response, `Failed to download ${file.name} (file ${file.id})`);
+  return { bytes: new Uint8Array(await response.arrayBuffer()), contentType: response.headers.get("content-type") };
 }
 
 // ── Search ───────────────────────────────────────────────────────────────────

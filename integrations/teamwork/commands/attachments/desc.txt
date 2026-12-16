@@ -1,0 +1,2 @@
+wi-impl tw attachments <taskId|url>  :->  List the files attached to a task (id, name, size, version, uploader); tw task and tw comments do not show them
+wi-impl tw attachments <taskId|url> --download <dir>  :->  Save every attached file into <dir> (FILE_EXISTS unless --force)

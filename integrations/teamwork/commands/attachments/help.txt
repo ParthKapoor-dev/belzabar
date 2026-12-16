@@ -1,0 +1,34 @@
+Usage: wi-impl tw attachments <TASK_ID|URL> [flags]
+
+List the files attached to a Teamwork task, or save them all to a directory.
+A ticket's spec often lives only in an attachment that no comment links to;
+tw task and tw comments do not show files (Teamwork's v3 API has none: this
+reads the v1 task files route).
+
+Arguments:
+  <TASK_ID|URL>         Numeric task ID or full Teamwork task URL.
+
+Flags:
+  --download <DIR>      Save every listed file into DIR (created if missing),
+                        named as uploaded; two files with one name get -<id>
+                        before the extension. Refused (FILE_EXISTS, nothing
+                        downloaded) when a target exists, unless --force.
+  --force               With --download: overwrite existing files.
+  --help, -h            Show this help message.
+
+Global Flags:
+  --llm                 Output structured JSON envelope for scripting/LLM use.
+
+Output (data):
+  taskId, total
+  attachments   [{id, name, size (bytes), version, uploadedAt, uploadedBy, description}]
+  dir           with --download: the directory
+  downloaded    with --download: [{id, name, path, bytes, contentType}]
+
+Errors: TW_NOT_FOUND (no such task), TW_DOWNLOAD_FAILED (a broken redirect),
+TW_HTTP_<status>, FILE_EXISTS.
+
+Examples:
+  wi-impl tw attachments 26917411
+  wi-impl tw attachments 26917411 --download ./ticket-files
+  wi-impl tw attachments https://<company>.teamwork.com/app/tasks/26917411 --download /tmp/t --force

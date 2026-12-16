@@ -9,6 +9,18 @@ Arguments:
 Flags:
   --help, -h            Show this help message.
 
+Output (data): {task, url}. The title is data.task.name (there is no title key).
+  task.id, name, description (HTML), status, priority, progress (0–100),
+       dueDate, startDate, createdAt, updatedAt (ISO or null),
+       estimateMinutes, loggedMinutes,
+       parentTaskId, parentTaskName, tasklistName, projectName, workflowStage,
+       commentStats {total, read} | null,
+       assignees [{id, firstName, lastName, email}],
+       tags [{id, name, color}],
+       subtasks [{id, name, status, priority, progress, dueDate, assigneeCount}]
+  url  the task's page on the Teamwork site.
+  Files attached to the task are not here: wi-impl tw attachments <task>.
+
 Global Flags:
   --llm                 Output structured JSON envelope for scripting/LLM use.
 

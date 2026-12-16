@@ -66,6 +66,8 @@ export const COMMAND_SYNONYMS: Record<string, string> = {
   "tw find": "tw search",
   "tw get": "tw task",
   "tw comment": "tw add-comment",
+  "tw files": "tw attachments",
+  "tw attachment": "tw attachments",
 };
 
 /** Every registry, keyed by the repo dir that owns its `commands/` folder (for tests). */

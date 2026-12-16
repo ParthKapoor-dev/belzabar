@@ -27,6 +27,7 @@ Exports: `@belzabar/teamwork/registry` and `@belzabar/teamwork/lib/<file>`. Ther
 |---|---|---|
 | `wi-impl tw task <taskId\|url>` | read | Task, assignees, tags, status and every subtask |
 | `wi-impl tw comments <taskId\|url>` | read | Every comment of a task |
+| `wi-impl tw attachments <taskId\|url> [--download <dir>]` | read (+ local files) | The files attached to a task; `--download` saves them |
 | `wi-impl tw items <taskId\|url>` | read | AD / PD / SQL items referenced by the ticket and its subtasks' comments |
 | `wi-impl tw search <query>` | read | Task search (`--project`, `--limit` 1–500, `--all` for completed tasks) |
 | `wi-impl tw add-comment <taskId\|url>` | **write** | Posts `--body` / `--body-file` (`--html` for HTML) after confirmation |

@@ -4,12 +4,12 @@ Teamwork client and ticket parsing, imported as `@belzabar/teamwork/lib/<file>`.
 
 | File | Contents |
 |---|---|
-| `api.ts` | `teamworkFetch` (the one HTTP entry point) and the endpoints: `fetchTask`, `fetchSubtasks`, `fetchComments`, `searchTasks`, `addComment`; `TEAMWORK_CONCURRENCY`; `setTeamworkBackoffForTesting` |
+| `api.ts` | `teamworkFetch` (the one HTTP entry point) and the endpoints: `fetchTask`, `fetchSubtasks`, `fetchComments`, `searchTasks`, `addComment`, `fetchTaskFiles` (v1 `/tasks/{id}/files.json`: v3 has no task files route), `downloadTaskFile` (follows the site's redirect to storage by hand: the cookie never leaves the site); `TEAMWORK_CONCURRENCY`; `setTeamworkBackoffForTesting` |
 | `auth.ts` | `teamworkBase` / `teamworkTaskUrl` (the only source of Teamwork URLs), cookie login, session file, `ensureTeamworkAuth` / `refreshTeamworkAuth`, `saveTeamworkSession` |
 | `extract.ts` | Pure extraction of AD / PD / SQL references from one text blob (`extractFromText`, `extractSql`, `normalizeHex`) |
 | `items.ts` | `extractTicketItems` — ticket + subtask comments → deduped items with provenance and a recommended set |
 | `task-id.ts` | `parseTaskId` (`INVALID_TASK_ID`), `TASK_ID_POSITIONAL` |
-| `types.ts` | Session, task, subtask, comment, search-result and add-comment shapes |
+| `types.ts` | Session, task, subtask, comment, attachment, search-result and add-comment shapes |
 
 ## HTTP (`api.ts`, `auth.ts`)
 
