@@ -1,7 +1,7 @@
 # apps/cli — the `wi-impl` binary
 
 Package `belzabar.cli`. Builds the `wi-impl` binary: the entry point, the wiring of every
-integration's command registry, the top-level commands (`cache`, `config`, `envs`, `onboard`,
+integration's command registry, the top-level commands (`cache`, `config`, `envs`, `file`, `health`, `onboard`,
 `setup`, `update`) and the install scripts. The `ad`, `pd`, `rd`, `tw`, `migrate` and `release`
 commands live in `integrations/*`; the framework (runner, args, envelope, http, cache, ui) is
 [`@belzabar/core`](../../packages/core/README.md).
@@ -25,7 +25,7 @@ The compiled binary (`wi-impl`, with `wi-impl.map`) is written here and gitignor
 ```
 wi-impl ad | pd | rd | tw | migrate | release <cmd>  → namespace commands (one registry each)
 wi-impl config <sub>                            → passthrough module (routes its own subcommands)
-wi-impl cache | envs | file | onboard | setup | update → top-level commands
+wi-impl cache | envs | file | health | onboard | setup | update → top-level commands
 wi-impl --version | --help | --help-full        → runner
 ```
 

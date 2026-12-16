@@ -1,0 +1,1 @@
+wi-impl health --env <name>  :->  Is the env up: running / stopped / starting (front-end status, no login), then a login + probe with its latency; exit 0 only when up

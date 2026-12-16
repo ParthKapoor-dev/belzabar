@@ -127,7 +127,7 @@ export function resolveCaseInputs(method: HydratedMethod, cases: CaseRow[], pair
 }
 
 /** Errors of the tool, not the method: a login refreshed by a parallel session, the network, a gateway. */
-const TOOL_ERROR_CODES = new Set(["AUTH_EXPIRED", "AUTH_FAILED", "AUTH_NO_TOKEN", "HTTP_NETWORK_ERROR", "HTTP_TIMEOUT"]);
+const TOOL_ERROR_CODES = new Set(["AUTH_EXPIRED", "AUTH_FAILED", "AUTH_NO_TOKEN", "HTTP_NETWORK_ERROR", "HTTP_TIMEOUT", "ENV_UNAVAILABLE"]);
 
 function isToolError(err: unknown): boolean {
   if (!(err instanceof CliError)) return false;

@@ -33,6 +33,14 @@ test("the database list on a stopped env: ENV_UNAVAILABLE, not SQL_DATABASES_FET
   const e = await errorOf(() => fetchSqlDatabases());
   expect(e.code).toBe("ENV_UNAVAILABLE");
   expect(e.message).toContain("'dev' is unavailable (HTTP 503)");
+  expect(e.message).toContain("stopped or restarting");
+});
+
+test("a gateway timeout (504) on the database list: ENV_UNAVAILABLE, not a database problem", async () => {
+  cfg = withTempEnvConfig({ envs: { dev: { url: "https://dev.example.test" } }, activeEnv: "dev" });
+  ff = fakeFetch([{ method: "GET", url: "/rest/api/automation-systems/db_service/auth", response: respond({ status: 504, text: "<html>504</html>" }) }]).install();
+  const e = await errorOf(() => fetchSqlDatabases());
+  expect(e.code).toBe("ENV_UNAVAILABLE");
   expect(e.message).toContain("not a database problem");
 });
 

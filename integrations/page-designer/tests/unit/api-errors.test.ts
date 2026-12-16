@@ -12,17 +12,27 @@ afterEach(() => {
   cfg = null;
 });
 
-test("a 502 HTML page becomes 'HTML page: <title>' in error.details.body", async () => {
+test("a 500 HTML page becomes 'HTML page: <title>' in error.details.body", async () => {
   cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } }, activeEnv: "t-dev" });
   ff = fakeFetch([
     {
       url: /\/rest\/api\/pagedesigner\/pages\//,
-      response: respond({ status: 502, headers: { "content-type": "text/html" }, text: `<html><title>Bad Gateway</title>${"x".repeat(20_000)}</html>` }),
+      response: respond({ status: 500, headers: { "content-type": "text/html" }, text: `<html><title>Server Error</title>${"x".repeat(20_000)}</html>` }),
     },
   ]).install();
   const err = await caughtCliError(fetchPage("abc"));
   expect(err.code).toBe("PD_API_ERROR");
-  expect((err.details as any).body).toBe("HTML page: Bad Gateway");
+  expect((err.details as any).body).toBe("HTML page: Server Error");
+});
+
+test("J8: a 502 HTML gateway page (a stopped env) is ENV_UNAVAILABLE naming the env", async () => {
+  cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } }, activeEnv: "t-dev" });
+  ff = fakeFetch([
+    { url: /\/rest\/api\/pagedesigner\/pages\//, response: respond({ status: 502, headers: { "content-type": "text/html" }, text: "<html><title>Bad Gateway</title></html>" }) },
+  ]).install();
+  const err = await caughtCliError(fetchPage("abc"));
+  expect(err.code).toBe("ENV_UNAVAILABLE");
+  expect(err.message).toContain("'t-dev' is unavailable (HTTP 502)");
 });
 
 test("a 200 with an HTML (SSO) body is PD_API_ERROR, and an empty 200 is null — never a raw SyntaxError", async () => {

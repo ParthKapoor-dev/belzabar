@@ -197,3 +197,29 @@ export function expectFound<T>(value: T | null | undefined, opts: HttpErrorOptio
   if (value === null || value === undefined) throw notFoundError(opts);
   return value;
 }
+
+// ── A stopped env ──────────────────────────────────────────────────────────
+
+/**
+ * Gateway answers of a stopped or restarting env: its front end is up, the app is not, so
+ * every request gets an HTML 502/503 page. Any other body (JSON, text, empty) with these
+ * statuses is left to the caller: a method can raise a 503 itself. Reads a clone of the body.
+ */
+export async function isEnvDownResponse(res: Response): Promise<boolean> {
+  if (res.status !== 502 && res.status !== 503) return false;
+  const type = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (type.includes("html")) return true;
+  if (type.includes("json")) return false;
+  const head = (await res.clone().text().catch(() => "")).slice(0, 512).trimStart().toLowerCase();
+  return head.startsWith("<!doctype html") || head.startsWith("<html");
+}
+
+/** ENV_UNAVAILABLE naming the env, and `wi-impl health` to watch for it coming back. */
+export function envUnavailableError(env: string, status: number, extra = ""): CliError {
+  const name = env ? ` '${env}'` : "";
+  return new CliError(
+    `Environment${name} is unavailable (HTTP ${status}): the server is stopped or restarting.${extra ? ` ${extra}` : ""} ` +
+      `Check it with \`wi-impl health${env ? ` --env ${env}` : ""}\` and run the command again once it is up.`,
+    { code: "ENV_UNAVAILABLE", details: { status, ...(env ? { env } : {}), retryable: true } },
+  );
+}

@@ -1,27 +1,21 @@
-import { apiFetch, CliError, Config, ensureApiOk, expectFound, readJsonOrNull } from "@belzabar/core";
+import { apiFetch, CliError, Config, ensureApiOk, envUnavailableError as coreEnvUnavailableError, expectFound, readJsonOrNull } from "@belzabar/core";
 import type { ExecutableCategoryLookup, SqlDatabaseAuth, SqlSelectOperation, SqlUpdateOperation, SqlInsertOperation, SqlModifyOperation } from "./types";
-
-/** Gateway answers of a stopped or restarting env (the env's front end is up, the app is not). */
-const ENV_DOWN_STATUSES = new Set([502, 503, 504]);
 
 /**
  * ENV_UNAVAILABLE for a gateway answer: a stopped env answers every request
  * with an HTML 503 page, and the first request `ad sql` makes is the database
- * list, so it read as SQL_DATABASES_FETCH_FAILED: a database problem.
+ * list, so it read as SQL_DATABASES_FETCH_FAILED: a database problem. (apiFetch
+ * already throws for an HTML 502/503; this also covers a 504 here.)
  */
 export function envUnavailableError(status: number): CliError | undefined {
-  if (!ENV_DOWN_STATUSES.has(status)) return undefined;
+  if (status !== 502 && status !== 503 && status !== 504) return undefined;
   let env = "";
   try {
     env = Config.activeEnv.name;
   } catch {
     /* no active env */
   }
-  return new CliError(
-    `Environment${env ? ` '${env}'` : ""} is unavailable (HTTP ${status}): the server is stopped or restarting. ` +
-      `This is not a database problem; run the statement again once the environment is up.`,
-    { code: "ENV_UNAVAILABLE", details: { status, ...(env ? { env } : {}) } },
-  );
+  return coreEnvUnavailableError(env, status, "This is not a database problem.");
 }
 
 async function ensureSqlApiOk(response: Response, opts: Parameters<typeof ensureApiOk>[1]): Promise<void> {

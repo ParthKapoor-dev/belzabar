@@ -113,12 +113,14 @@ wi-impl has no built-in environments. You add each one (a name, its base URL and
 
 ```bash
 wi-impl onboard      # guided first run
-wi-impl envs         # list your environments and check that login works
+wi-impl envs         # list your environments
+wi-impl health --env <name>   # is it up (stopped / starting / running), and does your login work
 ```
 
 - Run `wi-impl setup` later to add or change an environment (it merges with what you have).
 - Everything is stored in `~/.wi-impl/config.json`, readable only by you. Tokens are refreshed
-  automatically.
+  automatically. `WI_IMPL_HOME` points wi-impl at another directory: export it when `HOME`
+  differs (an agent sandbox), and `wi-impl envs` names the file it read when it finds none.
 - With several environments, choose one per command with `--env <name>`, or set a default with
   `wi-impl config edit` (`"defaultEnv"`).
 

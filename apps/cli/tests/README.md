@@ -23,6 +23,7 @@ whole command set. Run with `bun test apps/cli` or `bun run check`.
 | `envs-command.test.ts` | `wi-impl envs` with nothing configured: `configPath`, a warning naming the file read and `WI_IMPL_HOME`; the same hint on `ENV_NOT_SELECTED` / `INVALID_ENV` |
 | `unknown-command-hints.test.ts` | UNKNOWN_COMMAND's "Did you mean …?": synonyms (`ad search` → `ad find`, `env list` → `envs`), close spellings, a one-argument `"release matrix"`; every synonym names a real command; `ad category <id>` names the commands that read one |
 | `file-command.test.ts` | `wi-impl file get`: link / hash parsing, download with the session, env mismatch, `--force`, 404 |
+| `health-command.test.ts` | `wi-impl health`: running, stopped per the front end (no login), the gateway page (no front-end status), up with a refused login; any Expertly call or login on an HTML 502/503 is `ENV_UNAVAILABLE`, a JSON 503 is not |
 | `setup-config-exec.test.ts` | `setup` merges and stores explicit password encodings; `config token` re-logs in on expiry or `--refresh` |
 | `update-paths.test.ts` | `wi-impl update` never discards local work and installs to the recorded dir |
 | `self-update.test.ts` | Release versions and targets, manifest + verified download against a local fake release server (checksum mismatch refused), the auto-update gate, swap and rollback |

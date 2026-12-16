@@ -15,7 +15,7 @@ import type { AuthSession } from "../types";
 import { vlog } from "../verbose";
 import { lifecycle } from "../ui";
 import { defaultTimeoutMs, httpRequest, singleFlight, WARMING_UP_HINT } from "./transport";
-import { readBodySummary } from "./errors";
+import { envUnavailableError, isEnvDownResponse, readBodySummary } from "./errors";
 
 const SESSION_DIR = join(BELZ_CONFIG_DIR, "sessions");
 
@@ -130,6 +130,11 @@ async function doLogin(envName: string): Promise<AuthSession> {
   }
   vlog(`auth login → ${response.status}`);
 
+  if (await isEnvDownResponse(response)) {
+    spin.error(`${envName} is unavailable (${response.status})`);
+    await response.arrayBuffer().catch(() => undefined);
+    throw envUnavailableError(envName, response.status);
+  }
   if (!response.ok) {
     const body = await readBodySummary(response, 300);
     spin.error(`Login failed for ${envName} (${response.status})`);

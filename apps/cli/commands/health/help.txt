@@ -1,0 +1,39 @@
+Usage: wi-impl health [flags]
+
+Is the environment up? One call instead of polling: a stopped env answers every
+command with an HTML 503 page (now ENV_UNAVAILABLE everywhere), and this says
+whether it is stopped, starting or running, and how long the app took to answer.
+
+  1. GET /_kvs_status (no login): the env's front end reports the app's state
+     (running, starting, stopped, …) where the platform serves it, also while
+     the app is stopped. A state other than running ends the check there.
+  2. GET /rest/api/users/me (logs in if the session expired): the app answers
+     and the account works.
+
+Output (data):
+  env, baseUrl
+  up            true when the app answered (also when only the login failed)
+  state         running | stopped | starting | timeout | unreachable | error
+                (or the front end's own word)
+  serverStatus  what /_kvs_status reported, null where it reports nothing
+  httpStatus    the app's HTTP status for the probe, null when it never answered
+  latencyMs     wall time of the probe, login included
+  auth          ok, or the login failure code (AUTH_FAILED, …); null if no answer
+  reason        why it is not up (only when it is not)
+
+Exit status 0 only when the env is up and the login works; otherwise ok:false
+with the same data: ENV_UNAVAILABLE (stopped or starting), HTTP_TIMEOUT,
+HTTP_NETWORK_ERROR, AUTH_FAILED (up, but the login was refused), ENV_UNHEALTHY
+(another HTTP answer).
+
+Flags:
+  --help, -h          Show this help message.
+
+Global Flags:
+  --env <name>        The environment to check (default: WI_IMPL_ENV, else
+                      config defaultEnv, else the only configured env).
+  --llm               Output structured JSON envelope for scripting/LLM use.
+
+Examples:
+  wi-impl health --env dev
+  until wi-impl health --env dev --llm >/dev/null; do sleep 30; done

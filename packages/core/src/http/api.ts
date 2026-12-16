@@ -12,7 +12,7 @@ import { Config } from "../config";
 import { CliError } from "../command";
 import type { ApiOptions } from "../types";
 import { lifecycle } from "../ui";
-import { readBodySummary } from "./errors";
+import { envUnavailableError, isEnvDownResponse, readBodySummary } from "./errors";
 import { redactString } from "./redact";
 import { ensureSession, refreshSession } from "./auth";
 import { httpRequest, isReplayableBody } from "./transport";
@@ -47,6 +47,11 @@ export async function apiFetch(path: string, options: ApiOptions = {}): Promise<
 
   const send = () => httpRequest(url, { ...init, method, headers, timeoutMs });
   let response = await send();
+  // A stopped env answers everything with a gateway page: say so, not "AD_API_ERROR: HTML page".
+  if (await isEnvDownResponse(response)) {
+    await response.arrayBuffer().catch(() => undefined);
+    throw envUnavailableError(Config.activeEnv.name, response.status);
+  }
 
   if (response.status === 401 && authMode !== "None") {
     if (!isReplayableBody(init.body)) {

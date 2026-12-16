@@ -11,7 +11,7 @@ never hand-roll them.
 | `transport.ts` | `httpRequest` (timeouts, IPv4 pinning, safe retry, one retry of a read on 502/503/504), `defaultTimeoutMs`, `resolveTimeoutMs`, `isConnectPhaseError`, `singleFlight`, `createLimiter`, `sleep`, `isReplayableBody` |
 | `api.ts` | `apiFetch`: authenticated Expertly client |
 | `auth.ts` | Per-env sessions: `login`, `ensureSession`, `refreshSession`, `loadSession`, `jwtExpiry`, `isTokenExpired` |
-| `errors.ts` | Response → `CliError`: `httpError`, `apiError`, `ensureApiOk`, `expectJson`, `readJsonOrNull`, `expectFound`, `badJsonError`; safe bodies `summarizeBody`, `readBodySummary`, `readErrorBody` |
+| `errors.ts` | Response → `CliError`: `httpError`, `apiError`, `ensureApiOk`, `expectJson`, `readJsonOrNull`, `expectFound`, `badJsonError`; safe bodies `summarizeBody`, `readBodySummary`, `readErrorBody`; a stopped env: `isEnvDownResponse`, `envUnavailableError` |
 | `redact.ts` | `redactSecrets`, `redactString`, `REDACTED` |
 | `dns.ts` | `prepareIpv4Fetch`, `evictIpv4Cache`, `setIpv4ResolverForTesting` (test seam) |
 | `index.ts` | Re-exports all of the above |
@@ -31,6 +31,13 @@ map errors themselves. It sends the env session token (`Bearer` or `Raw`; the
 (single-flight), and on 401 does one shared refresh and one retry (FormData is re-sent; a
 stream body fails with `AUTH_EXPIRED`). A second 401 after re-login is `AUTH_FAILED`. The
 refresh is announced through `lifecycle.notice`. No Content-Type is sent on GET.
+
+A stopped or restarting env answers every request (login included) with an HTML 502/503
+gateway page: `apiFetch` and `login` throw `ENV_UNAVAILABLE` (`envUnavailableError`: names the
+env and `wi-impl health`; `details: {status, env, retryable: true}`) instead of handing callers a
+response they would report as an API error. Only an HTML body counts (`isEnvDownResponse`, by
+content type or a `<html` / `<!doctype html` start): a JSON, text or empty 502/503 is returned
+as usual (a method can raise a 503 itself).
 
 Sessions live in `sessions/<env>.json` (0600). Login uses the read timeout. Errors:
 `AUTH_MISSING_CREDENTIALS`, `AUTH_FAILED`, `AUTH_NO_TOKEN`.

@@ -18,6 +18,9 @@ import envsDesc from "./envs/desc.txt" with { type: "text" };
 import * as fileCmd from "./file/index";
 import fileHelp from "./file/help.txt" with { type: "text" };
 import fileDesc from "./file/desc.txt" with { type: "text" };
+import * as healthCmd from "./health/index";
+import healthHelp from "./health/help.txt" with { type: "text" };
+import healthDesc from "./health/desc.txt" with { type: "text" };
 import * as onboardCmd from "./onboard/index";
 import onboardHelp from "./onboard/help.txt" with { type: "text" };
 import onboardDesc from "./onboard/desc.txt" with { type: "text" };
@@ -33,6 +36,7 @@ export const registry = {
   config: { module: configCmd, help: configHelp, desc: configDesc },
   envs: { module: envsCmd, help: envsHelp, desc: envsDesc },
   file: { module: fileCmd, help: fileHelp, desc: fileDesc },
+  health: { module: healthCmd, help: healthHelp, desc: healthDesc },
   onboard: { module: onboardCmd, help: onboardHelp, desc: onboardDesc },
   setup: { module: setupCmd, help: setupHelp, desc: setupDesc },
   update: { module: updateCmd, help: updateHelp, desc: updateDesc },
