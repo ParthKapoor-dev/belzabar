@@ -120,7 +120,9 @@ separate git repo and sync to any env):
   a path and .size() ("rows[0].label", "rows.size()"). "expected" is a scalar,
   or with eq / neq a list or {}.
   Assertions wi-impl cannot parse stay verbatim as {"expression": "..."}. Inputs whose
-  stored wrapper carries more than {"value"} keep it in "inputExtras".
+  stored wrapper carries more than {"value"} keep it in "inputExtras". A null input
+  is stored as the value null ({"value": null}; "raw" on it is dropped); inputExtras
+  for an input the case does not hold are ignored with a warning.
 
 Sync plan: create (only in files), update (inputs/assertions differ: PUT),
 drift (only the description differs: reported, the API cannot change it),
@@ -138,7 +140,12 @@ so the suite is not left short.
 Warnings (data.warnings / problems, kind text-input-braces): a TEXT/STRING
 input that holds the text "{}" runs as that two-character string, not as
 "no value"; remove the input to leave it unset (create, update, bulk, export,
-sync).
+sync). export exports every stored input and flags, in data.warnings and a
+warning: unknown-input (an input the method no longer declares; not run) and
+duplicate-input (the case stores the input more than once, so `list` counts
+more inputs; the file keeps the row holding a value, `dropped` lists the
+others, and run-suite --wait runs that value with a warning). An update or
+sync rewrites such a case with one row per input.
 
 run-suite without --wait (live): /testsuite/execute returns at once
 ("you will receive an email"); `ad test-report` is not per chain and stays all

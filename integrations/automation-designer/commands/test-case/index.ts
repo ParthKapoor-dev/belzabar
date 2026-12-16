@@ -18,8 +18,10 @@ import {
   contractError,
   createCase,
   dropUnknownInputs,
+  duplicateProblems,
   fetchSuite,
   planSync,
+  storedInputsWarning,
   textBracesWarning,
   updateCase,
   verifyError,
@@ -229,11 +231,11 @@ function readJson(path: string): Promise<unknown> {
  * The case a create/update describes: --file, then --name/--description/--input/--assert on top.
  * On update (`base`), a file without "description" keeps the current one.
  */
-async function buildCase(f: CaseFlags, method: HydratedMethod, base?: CaseFile): Promise<CaseFile> {
+async function buildCase(f: CaseFlags, method: HydratedMethod, warn: (m: string) => void, base?: CaseFile): Promise<CaseFile> {
   let c: CaseFile = base ? structuredClone(base) : { name: "", description: "", inputs: {}, assertions: [] };
   if (f.filePath) {
     const json = await readJson(f.filePath);
-    c = parseCaseInput(json, f.filePath);
+    c = parseCaseInput(json, f.filePath, warn);
     if (base && !(isObj(json) && typeof json.description === "string")) c.description = base.description;
   }
   if (f.name !== undefined) c.name = f.name;
@@ -258,8 +260,7 @@ function contract(cases: CaseFile[], method: HydratedMethod, warn: (m: string) =
   const all = cases.flatMap((c) => checkCaseContract(c, method));
   const blocking = blockingProblems(all);
   if (blocking.length > 0) throw contractError(blocking, method.name);
-  const braces = textBracesWarning(all);
-  if (braces) warn(braces);
+  for (const w of [textBracesWarning(all), storedInputsWarning(all)]) if (w) warn(w);
   return all;
 }
 
@@ -376,7 +377,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
       case "create": {
         const uuid = args.chainUuid!;
         const method = await fetchContract(uuid);
-        const c = await buildCase(args, method);
+        const c = await buildCase(args, method, context.warn);
         const warnings = contract([c], method, context.warn);
         const before = await fetchSuite(uuid);
         if (before.cases.some((s) => s.file.name === c.name)) {
@@ -410,7 +411,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
         if (!current) {
           throw new CliError(`Test case ${id} is not in ${method.name}'s suite.`, { code: "AD_TESTCASE_NOT_FOUND", details: { id, uuid } });
         }
-        const c = await buildCase(args, method, current.file);
+        const c = await buildCase(args, method, context.warn, current.file);
         // PUT replaces inputs + assertions only; the server keeps name/description (live),
         // and a deleted case's name is never released, so they cannot be changed at all.
         // Another name is refused (it names another case); another description is kept
@@ -479,7 +480,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
         // an `export` backup (no --dir) holds its cases under "cases"
         const body = isObj(json) && Array.isArray(json.cases) ? json.cases : json;
         if (!Array.isArray(body)) throw new CliError(`${args.filePath} must hold an array of test cases (or an \`export\` backup).`, { code: "AD_TESTCASE_INVALID" });
-        const cases = body.map((b, i) => parseCaseInput(b, `${args.filePath}[${i}]`));
+        const cases = body.map((b, i) => parseCaseInput(b, `${args.filePath}[${i}]`, context.warn));
         checkCaseNameLengths(cases);
         const method = await fetchContract(uuid);
         const warnings = contract(cases, method, context.warn);
@@ -563,9 +564,9 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
           inputs: Object.fromEntries(method.inputs.filter((i) => !i.hideInput).map((i) => [i.code, String(i.type ?? "")])),
           outputs: method.outputs.map((o) => o.code),
         };
-        const warnings = suite.cases.flatMap((c) => checkCaseContract(c.file, method));
-        const braces = textBracesWarning(warnings);
-        if (braces) context.warn(braces);
+        // every stored input is exported; one stored twice (`test-case list` counts rows) is flagged (L6)
+        const warnings = [...suite.cases.flatMap((c) => checkCaseContract(c.file, method)), ...duplicateProblems(suite)];
+        for (const w of [textBracesWarning(warnings), storedInputsWarning(warnings)]) if (w) context.warn(w);
         if (args.dir === undefined) {
           const cases = suite.cases.map((c) => c.file);
           return ok<TestCaseData>({ action: "export", chainUuid: uuid, env: context.env.name, method: meta, total: cases.length, cases, warnings });
@@ -587,7 +588,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
             { code: "AD_TESTCASE_NO_UUID" },
           );
         }
-        const files = readCaseFiles(methodDir).map((l) => l.file);
+        const files = readCaseFiles(methodDir, context.warn).map((l) => l.file);
         checkCaseNameLengths(files);
         const [method, suite] = await Promise.all([fetchContract(uuid), fetchSuite(uuid)]);
         if (meta?.name && meta.name !== method.name) {

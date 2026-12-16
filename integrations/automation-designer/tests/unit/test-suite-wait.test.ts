@@ -97,6 +97,20 @@ describe("ad test-case run-suite --wait", () => {
     expect(sent).not.toContain("{}");
   });
 
+  // L6 (live): a case storing an input twice ran the "{}" row (the last), as null.
+  test("an input stored twice runs with the row holding a value, with a warning", async () => {
+    wire((n) => `Hello ${n}`, (s) => {
+      s.testCases[0].inputs = [
+        { fieldCode: "name", value: '{"value": "Twice"}', defaultValue: '{"value": "Twice"}' },
+        { fieldCode: "name", value: "{}", defaultValue: "{}" },
+      ];
+    });
+    const r = await runCommand(testCaseCommand, ["run-suite", DRAFT, "--wait", "--yes"], { env: ENV });
+    expect(ad.ff.requests.filter((q) => q.url.endsWith("/chain/test")).map(testedName)).toContain("Twice");
+    const row = (r.envelope?.data as any).cases.find((c: any) => c.warnings);
+    expect(row.warnings[0]).toContain("input 'name' is stored 2 times");
+  });
+
   test("a failing assertion and a failed execution → AD_TESTCASE_SUITE_FAILED, exit 1, FAIL/ERROR rows", async () => {
     wire((n) => (n === "Mars" ? "Hi Mars" : n === "World" ? null : `Hello ${n}`));
     const r = await runCommand(testCaseCommand, ["run-suite", DRAFT, "--wait", "--yes"], { env: ENV });

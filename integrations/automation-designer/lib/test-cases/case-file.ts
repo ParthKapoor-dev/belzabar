@@ -64,14 +64,48 @@ function encodeWrapper(value: unknown, wrapper?: Obj): string {
   return JSON.stringify({ value, ...(wrapper ?? {}) });
 }
 
-/** A test case as the server stores it → the case file. */
+/** An input a case stores more than once (live: the suite store keeps every row it is given, one fieldCode or not). */
+export interface DuplicateInput {
+  key: string;
+  /** The value the case file keeps: the first row holding a value (`{"value": …}`), else the first row. */
+  kept: unknown;
+  /** The other rows' stored values (verbatim). */
+  dropped: unknown[];
+}
+
+const fieldCodeOf = (row: Obj): string => (typeof row.fieldCode === "string" ? row.fieldCode : "");
+
+/** One stored row per fieldCode (sorted by fieldCode), and the inputs stored more than once. */
+function pickInputRows(wire: Obj): { rows: Obj[]; duplicates: DuplicateInput[] } {
+  const rows = (Array.isArray(wire.inputs) ? wire.inputs : []).filter(isObj);
+  const byCode = new Map<string, Obj[]>();
+  for (const row of rows) byCode.set(fieldCodeOf(row), [...(byCode.get(fieldCodeOf(row)) ?? []), row]);
+  const picked: Obj[] = [];
+  const duplicates: DuplicateInput[] = [];
+  for (const fc of [...byCode.keys()].sort((a, b) => a.localeCompare(b))) {
+    const all = byCode.get(fc)!;
+    const keep = all.find((r) => decodeWrapper(r.value) !== null) ?? all[0]!;
+    picked.push(keep);
+    if (all.length > 1) {
+      const dec = decodeWrapper(keep.value);
+      duplicates.push({ key: fc, kept: dec ? dec.value : (keep.value ?? null), dropped: all.filter((r) => r !== keep).map((r) => r.value ?? null) });
+    }
+  }
+  return { rows: picked, duplicates };
+}
+
+/** The inputs a stored case holds more than once (the case file keeps one value each: {@link DuplicateInput}). */
+export function duplicateInputs(wire: unknown): DuplicateInput[] {
+  return pickInputRows(isObj(wire) ? wire : {}).duplicates;
+}
+
+/** A test case as the server stores it → the case file (one value per input: see {@link duplicateInputs}). */
 export function caseFromWire(wire: unknown): CaseFile {
   const w = isObj(wire) ? wire : {};
   const inputs: Obj = {};
   const extras: Record<string, InputExtra> = {};
-  const rows = (Array.isArray(w.inputs) ? w.inputs : []).filter(isObj);
-  for (const row of [...rows].sort((a, b) => String(a.fieldCode).localeCompare(String(b.fieldCode)))) {
-    const fc = typeof row.fieldCode === "string" ? row.fieldCode : "";
+  for (const row of pickInputRows(w).rows) {
+    const fc = fieldCodeOf(row);
     const dec = decodeWrapper(row.value);
     const extra: InputExtra = {};
     if (dec) {
@@ -169,10 +203,35 @@ export function serializeCaseFile(c: CaseFile): string {
 const CASE_KEYS = new Set(["name", "description", "inputs", "inputExtras", "assertions"]);
 
 /**
- * Read a case file, or a UI-wire test case (inputs as an array of
- * {fieldCode, value}), into a CaseFile. `source` names the file in errors.
+ * Tidy a case file's inputExtras (L6): `raw` on a null input is dropped, so a null is stored as
+ * the value null (`{"value": null}`), not as a missing value; extras for an input the case
+ * does not hold are left out (nothing stores them, so they made the read-back differ).
+ * Returns the left-out keys.
  */
-export function parseCaseInput(json: unknown, source: string): CaseFile {
+function tidyInputExtras(file: CaseFile): string[] {
+  const extras = file.inputExtras;
+  if (!extras) return [];
+  const stale: string[] = [];
+  for (const [k, e] of Object.entries(extras)) {
+    if (!Object.prototype.hasOwnProperty.call(file.inputs, k)) {
+      stale.push(k);
+      delete extras[k];
+    } else if (e?.raw && file.inputs[k] === null) {
+      const { raw: _raw, ...rest } = e;
+      if (Object.keys(rest).length > 0) extras[k] = rest;
+      else delete extras[k];
+    }
+  }
+  if (Object.keys(extras).length === 0) delete file.inputExtras;
+  return stale;
+}
+
+/**
+ * Read a case file, or a UI-wire test case (inputs as an array of
+ * {fieldCode, value}), into a CaseFile. `source` names the file in errors;
+ * `warn` hears about inputExtras left out because the case has no such input.
+ */
+export function parseCaseInput(json: unknown, source: string, warn?: (message: string) => void): CaseFile {
   const bad = (why: string) => new CliError(`${source}: ${why}`, { code: "AD_TESTCASE_INVALID" });
   if (!isObj(json)) throw bad("a test case must be a JSON object");
   if (typeof json.name !== "string" || !json.name.trim()) throw bad("missing \"name\"");
@@ -215,7 +274,11 @@ export function parseCaseInput(json: unknown, source: string): CaseFile {
     inputs: (json.inputs as Obj | undefined) ?? {},
     assertions,
   };
-  if (isObj(json.inputExtras) && Object.keys(json.inputExtras).length > 0) file.inputExtras = json.inputExtras as Record<string, InputExtra>;
+  if (isObj(json.inputExtras) && Object.keys(json.inputExtras).length > 0) file.inputExtras = structuredClone(json.inputExtras) as Record<string, InputExtra>;
+  const stale = tidyInputExtras(file);
+  if (stale.length > 0) {
+    warn?.(`${source}: inputExtras for ${stale.map((k) => `'${k}'`).join(", ")} ignored: the case has no such input, so nothing stores them.`);
+  }
   return file;
 }
 

@@ -69,7 +69,7 @@ interface LoadedCase {
 }
 
 /** Every `cases/*.json` in a method directory, parsed. Duplicate names are an error. */
-export function readCaseFiles(dir: string): LoadedCase[] {
+export function readCaseFiles(dir: string, warn?: (message: string) => void): LoadedCase[] {
   const casesDir = join(dir, CASES_DIR);
   if (!existsSync(casesDir)) {
     throw new CliError(`No ${CASES_DIR}/ directory in ${dir} (expected ${dir}/${CASES_DIR}/<case>.json).`, { code: "AD_TESTCASE_DIR_INVALID" });
@@ -78,7 +78,7 @@ export function readCaseFiles(dir: string): LoadedCase[] {
   for (const f of readdirSync(casesDir).filter((n) => n.endsWith(".json")).sort()) {
     const path = join(casesDir, f);
     const j = readJsonInputSync(path, notJson(path));
-    out.push({ path, file: parseCaseInput(j, path) });
+    out.push({ path, file: parseCaseInput(j, path, warn) });
   }
   const seen = new Map<string, string>();
   for (const c of out) {

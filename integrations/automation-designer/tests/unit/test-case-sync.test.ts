@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "path";
 import { jsonFixtures, type RecordedRequest, respond, runCommand, scratchDir } from "@belzabar/core/testing";
 import testCaseCommand from "../../commands/test-case/index";
-import { caseFromWire, caseToWire, diffCases, parseCaseInput, serializeCaseFile } from "../../lib/test-cases/case-file";
+import { caseFromWire, caseToWire, diffCases, duplicateInputs, parseCaseInput, serializeCaseFile } from "../../lib/test-cases/case-file";
 import { planSync, type SuiteSnapshot } from "../../lib/test-cases/suite";
 import { writeMethodDir, readCaseFiles } from "../../lib/test-cases/files";
 import { fakeAdEnv } from "./helpers/fake-ad";
@@ -178,6 +178,38 @@ describe("case file ↔ wire", () => {
     expect(() => parseCaseInput({ name: "a", assertions: [{ output: "m", op: "eq", expected: { k: 1 } }] }, "f")).toThrow(/Java map/);
     expect(() => parseCaseInput({ name: "a", assertions: [{ output: "l", op: "contains", expected: [] }] }, "f")).toThrow(/= or != only/);
   });
+
+  // L6: a null with inputExtras {raw: true} was sent as a missing value; inputExtras for an input the
+  // case does not hold are never stored, so the read-back differed (AD_TESTCASE_VERIFY_FAILED).
+  test("parseCaseInput: a null input is stored as the value null; inputExtras without an input are left out, with a warning", () => {
+    const warned: string[] = [];
+    const c = parseCaseInput({ name: "a", inputs: { n: null, s: "{}" }, inputExtras: { n: { raw: true }, s: { raw: true }, gone: { raw: true } } }, "f.json", (m) => warned.push(m));
+    expect(c.inputExtras).toEqual({ s: { raw: true } });
+    expect(caseToWire(c).inputs).toEqual([
+      { fieldCode: "n", value: '{"value":null}', defaultValue: '{"value":null}' },
+      { fieldCode: "s", value: "{}", defaultValue: "{}" },
+    ]);
+    expect(warned).toEqual(["f.json: inputExtras for 'gone' ignored: the case has no such input, so nothing stores them."]);
+    // what the server stores reads back as the same case
+    expect(diffCases(caseFromWire(caseToWire(c)), c)).toEqual([]);
+  });
+
+  // L6: the store keeps every row it is given; the case file showed one (the last), so export
+  // showed fewer inputs than `list` counted and run-suite ran the "{}" row.
+  test("an input stored twice: the row holding a value is kept and the other is reported", () => {
+    const wireCase = {
+      name: "x",
+      inputs: [
+        { fieldCode: "a", value: '{"value": "real"}' },
+        { fieldCode: "a", value: "{}" },
+        { fieldCode: "n", value: '{"value": 5}' },
+      ],
+      assertions: [],
+    };
+    expect(caseFromWire(wireCase)).toEqual({ name: "x", description: "", inputs: { a: "real", n: 5 }, assertions: [] });
+    expect(duplicateInputs(wireCase)).toEqual([{ key: "a", kept: "real", dropped: ["{}"] }]);
+    expect(duplicateInputs({ inputs: [{ fieldCode: "a", value: "{}" }, { fieldCode: "a", value: "{}" }] })).toEqual([{ key: "a", kept: "{}", dropped: ["{}"] }]);
+  });
 });
 
 describe("planSync", () => {
@@ -342,6 +374,37 @@ describe("test-case update", () => {
     const r = await run(["update", DRAFT, okCase().id, "--file", join(dir, "c.json"), "--yes"]);
     expect(r.envelope?.error?.code).toBe("AD_TESTCASE_FIELD_NOT_UPDATABLE");
     expect(ad.ff.requests.some((q) => q.method === "PUT")).toBe(false);
+  });
+
+  // L6 (live: the stored case was right, the read-back compare was not)
+  test("inputExtras for an input the file does not hold are ignored with a warning; the update verifies", async () => {
+    const server = wire();
+    const dir = scratchDir("tc-upd-stale-extras");
+    writeFileSync(join(dir, "c.json"), JSON.stringify({ name: okCase().name, inputs: { name: null }, inputExtras: { name: { raw: true }, gone: { raw: true } } }));
+    const r = await run(["update", DRAFT, okCase().id, "--file", join(dir, "c.json"), "--yes"]);
+    expect(r.envelope?.ok).toBe(true);
+    expect(r.envelope?.data).toMatchObject({ verified: true });
+    expect(String(r.envelope?.meta?.warnings)).toContain("inputExtras for 'gone' ignored");
+    expect(server.cases.find((c) => c.id === okCase().id)!.inputs).toEqual([expect.objectContaining({ fieldCode: "name", value: '{"value": null}' })]);
+  });
+
+  // L6: an input stored twice is flagged by export; an update rewrites the case with one row per input
+  test("export flags an input stored twice; update stores one row", async () => {
+    const server = fakeServer();
+    const id = server.cases[0]!.id;
+    server.cases[0]!.inputs = [
+      { id: "i1", fieldCode: "name", value: '{"value": "World"}', defaultValue: '{"value": "World"}' },
+      { id: "i2", fieldCode: "name", value: "{}", defaultValue: "{}" },
+    ];
+    wire(server);
+    const e = await run(["export", DRAFT]);
+    const data = e.envelope?.data as any;
+    expect(data.cases.find((c: any) => c.name === server.cases[0]!.name).inputs).toEqual({ name: "World" });
+    expect(data.warnings).toContainEqual({ case: server.cases[0]!.name, kind: "duplicate-input", key: "name", dropped: ["{}"] });
+    expect(String(e.envelope?.meta?.warnings)).toContain("stored more than once");
+    const u = await run(["update", DRAFT, id, "--input", "name=World", "--yes"]);
+    expect(u.envelope?.data).toMatchObject({ verified: true });
+    expect(server.cases[0]!.inputs).toHaveLength(1);
   });
 });
 

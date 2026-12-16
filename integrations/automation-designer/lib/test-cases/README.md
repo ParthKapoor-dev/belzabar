@@ -66,7 +66,14 @@ with `--apply`.
   skips every delete once a create or update has failed.
 - The bulk route rejects the documented body shape, so `bulk` creates cases one at a time.
 - Stored input values are JSON text of a `{"value": …}` wrapper and come back re-spaced:
-  compare decoded, never bytes.
+  compare decoded, never bytes. A null input is stored as `{"value": null}` (`inputExtras.raw`
+  on a null is dropped), and inputExtras for an input the case does not hold are left out with a
+  warning: nothing stores them, so they made the read-back differ.
+- The store keeps every input row it is given, one fieldCode twice included (live 2026-12-16;
+  `test-case list` counts rows). The case file keeps one value per input, the row holding a value
+  (`duplicateInputs` names the others); `export` flags each as `duplicate-input` and `run-suite
+  --wait` warns. An update or sync rewrites the case with one row per input. A method save drops
+  the rows of an input the method no longer has (live, V2 save).
 - The server's own suite run is not observable: `testsuite/execute` returns at once,
   `testsuite/report` is not per chain, and the suite status does not reflect failing
   assertions. That is why `run-suite --wait` runs the cases itself, like `ad test --case`.

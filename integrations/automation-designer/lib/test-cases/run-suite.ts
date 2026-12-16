@@ -61,6 +61,9 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
       const problem = legacyAssertionProblem(a);
       if (problem) warnings.push(problem);
     }
+    for (const d of c.duplicates ?? []) {
+      warnings.push(`input '${d.key}' is stored ${d.dropped.length + 1} times: run with ${JSON.stringify(d.kept)}, the row holding a value (also stored: ${d.dropped.map((v) => JSON.stringify(v)).join(", ")})`);
+    }
     const base = { id: c.id, name: c.file.name, unevaluated, ...(warnings.length > 0 ? { warnings } : {}) };
     try {
       const run = await runInlineTest(method, runnableInputs(c.file));

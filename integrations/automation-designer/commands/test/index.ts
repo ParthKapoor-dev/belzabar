@@ -155,7 +155,7 @@ function block(results: ExpectationResult[], unevaluated: string[] = []): Expect
   return b;
 }
 
-async function loadCase(path: string): Promise<{ values: Record<string, unknown>; expectations: Expectation[]; unevaluated: string[] }> {
+async function loadCase(path: string, warn: (m: string) => void): Promise<{ values: Record<string, unknown>; expectations: Expectation[]; unevaluated: string[] }> {
   let text: string;
   try {
     text = await readFile(path, "utf-8");
@@ -168,7 +168,7 @@ async function loadCase(path: string): Promise<{ values: Record<string, unknown>
   } catch (err) {
     throw new CliError(`Test case ${path} is not valid JSON: ${(err as Error).message}`, { code: "INVALID_JSON", details: { path } });
   }
-  const c = parseCaseInput(json, path);
+  const c = parseCaseInput(json, path, warn);
   const expectations: Expectation[] = [];
   const unevaluated: string[] = [];
   for (const a of c.assertions) {
@@ -320,7 +320,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
     let expectations = a.expect.map(parseExpectation);
     let unevaluated: string[] = [];
     if (a.caseFile) {
-      const c = await loadCase(a.caseFile);
+      const c = await loadCase(a.caseFile, context.warn);
       values = a.inputPairs.length > 0 ? { ...c.values, ...(await InputCollector.collect(draft.inputs.map((i) => ({ ...i, required: false })), undefined, a.inputPairs)) } : c.values;
       requireInputs(draft, values, a.caseFile);
       expectations = [...c.expectations, ...expectations];

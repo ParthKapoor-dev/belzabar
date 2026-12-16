@@ -18,13 +18,15 @@
 
 import { CliError, isObj, type Obj } from "@belzabar/core";
 import { adApi } from "../api/index";
-import { caseFromWire, caseToWire, diffCases, type CaseFile } from "./case-file";
+import { caseFromWire, caseToWire, diffCases, duplicateInputs, type CaseFile, type DuplicateInput } from "./case-file";
 import { assertionOutput, isStructured } from "./expect";
 import type { HydratedMethod } from "../types/common";
 
 interface ServerCase {
   id: string;
   file: CaseFile;
+  /** Inputs the case stores more than once (the file keeps one value each). */
+  duplicates?: DuplicateInput[];
 }
 
 export interface SuiteSnapshot {
@@ -40,7 +42,10 @@ export async function fetchSuite(chainUuid: string): Promise<SuiteSnapshot> {
   const cases = (Array.isArray(suite.testCases) ? suite.testCases : [])
     .filter(isObj)
     .filter((c) => c.active !== false)
-    .map((c) => ({ id: typeof c.id === "string" ? c.id : "", file: caseFromWire(c) }));
+    .map((c) => {
+      const duplicates = duplicateInputs(c);
+      return { id: typeof c.id === "string" ? c.id : "", file: caseFromWire(c), ...(duplicates.length > 0 ? { duplicates } : {}) };
+    });
   return { chainUuid, testSuiteId: typeof suite.id === "string" ? suite.id : null, cases };
 }
 
@@ -53,8 +58,14 @@ export interface ContractProblem {
    * `{"value": "{}"}` wrapper). It runs as that two-character string, not as
    * "no value" (only the platform's raw, unwrapped `{}` means unset).
    */
-  kind: "unknown-input" | "unknown-output" | "missing-required-input" | "text-input-braces";
+  /**
+   * `unknown-input`: the case stores an input the method no longer declares (not run).
+   * `duplicate-input`: the case stores the input more than once (`dropped`: the other rows'
+   * values; the file keeps the one holding a value). Both only reported by export.
+   */
+  kind: "unknown-input" | "unknown-output" | "missing-required-input" | "text-input-braces" | "duplicate-input";
   key: string;
+  dropped?: unknown[];
 }
 
 const TEXT_TYPES = new Set(["TEXT", "STRING"]);
@@ -75,9 +86,30 @@ export function checkCaseContract(c: CaseFile, method: Pick<HydratedMethod, "inp
   return out;
 }
 
-/** Problems that make a case wrong (a missing required input and a "{}" text are only reported). */
+/** Problems that make a case wrong (a missing required input, a "{}" text and a duplicate are only reported). */
 export function blockingProblems(problems: ContractProblem[]): ContractProblem[] {
-  return problems.filter((p) => p.kind !== "missing-required-input" && p.kind !== "text-input-braces");
+  return problems.filter((p) => p.kind === "unknown-input" || p.kind === "unknown-output");
+}
+
+/** `duplicate-input` problems for the server cases that store an input more than once. */
+export function duplicateProblems(suite: SuiteSnapshot): ContractProblem[] {
+  return suite.cases.flatMap((c) => (c.duplicates ?? []).map((d) => ({ case: c.file.name, kind: "duplicate-input" as const, key: d.key, dropped: d.dropped })));
+}
+
+/** The warning for stored inputs the method no longer declares or a case stores twice, or null when there are none. */
+export function storedInputsWarning(problems: ContractProblem[]): string | null {
+  const list = (kind: ContractProblem["kind"]) => problems.filter((p) => p.kind === kind);
+  const unknown = list("unknown-input").map((p) => `${p.case}: '${p.key}'`);
+  const dupes = list("duplicate-input").map((p) => `${p.case}: '${p.key}' (also ${p.dropped?.map((v) => JSON.stringify(v)).join(", ")})`);
+  const parts: string[] = [];
+  if (unknown.length > 0) parts.push(`input(s) the method no longer declares, which are not run: ${unknown.join(", ")}`);
+  if (dupes.length > 0) {
+    parts.push(
+      `input(s) stored more than once, kept once (the row holding a value; the others are left out): ${dupes.join(", ")}. ` +
+        "test-case update or sync rewrites such a case with one row per input",
+    );
+  }
+  return parts.length > 0 ? `Cases hold ${parts.join("; and ")}.` : null;
 }
 
 /** The warning for text inputs that hold "{}", or null when there are none. */
