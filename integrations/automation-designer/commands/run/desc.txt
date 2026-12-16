@@ -1,6 +1,7 @@
 wi-impl ad run <published-id> --env <env>  :->  Call a method the way the app does and return its response (real side effects: needs --env)
 wi-impl ad run <published-id> '<json>' --env <env>  :->  Execute with an inline JSON payload string
 wi-impl ad run <published-id> <file.json> --env <env>  :->  Execute with payload read from a JSON file
+wi-impl ad run <published-id> --env <env> --input <key=value>  :->  One input value, repeatable, on top of the payload; a FILE input takes @<path> and is uploaded as multipart (other inputs then arrive as text)
 wi-impl ad run <published-id> '<json>' --env <env> --raw  :->  Include raw execution payload in output
 wi-impl ad run <published-id> '<json>' --env <env> --repeat <n> --yes  :->  Run N times; data.repeat gives min/median/max of the server and wall times
 wi-impl ad run <published-id> '<json>' --env <env> --stream  :->  Opt into a streaming method (application/stream+json; no timeout)

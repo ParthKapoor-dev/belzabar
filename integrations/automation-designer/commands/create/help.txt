@@ -39,6 +39,10 @@ Compact spec (wi-impl expands it to the full V2 body with UI defaults):
   create sees it); a key the cached contract lacks is re-checked online
   before the create is refused. Custom-code outputs get elementToRetrieve when there are
   several. See `wi-impl ad save --help` for the same format in structural edits.
+  Input/variable/output types: STRING, TEXT, NUMBER, INTEGER, FLOAT, BOOLEAN,
+  OBJECT, ARRAY, JSON, DATE, TIMESTAMP, CUSTOM, ENUM, FILE (an upload input;
+  `wi-impl ad test --help` shows how to send it a local file). Any other type
+  is AD-SCHEMA-002 (the server answers 500).
 
 A V2 method body (e.g. the V2 `data.raw` of `wi-impl ad fetch`) or a subset of it
 works too: server-owned keys (uuid, ids, metadata state/version/service,

@@ -10,6 +10,7 @@ import { testMethodMultipart } from "./api/v1";
 import { ErrorParser, detectJavaException, type ParsedError } from "./error-parser";
 import { ServiceHydrator } from "./hydrator";
 import { executionError } from "./exec-error";
+import { splitLocalFiles } from "./input-collector";
 import { buildV1TestPayload, stepAutomationId, v1TestFormData } from "./payload-builder";
 import type { HydratedMethod, ParsedStep } from "./types/common";
 import type { V1RawMethodResponse } from "./types/v1-wire";
@@ -211,11 +212,17 @@ function renderedSql(step: ParsedStep | undefined, inputs: Rendered[]): string |
 
 const TEST_PATH = "/rest/api/automation/chain/test";
 
-/** Run a fetched V1 method inline with `values` as its inputs' test values. */
+/**
+ * Run a fetched V1 method inline with `values` as its inputs' test values. A FILE input given
+ * as a local file is uploaded as a multipart part named by the input, as the AD screen does.
+ */
 export async function runInlineTest(hydrated: HydratedMethod, values: Record<string, unknown>): Promise<TestRun> {
   const rawMethod = hydrated.raw as V1RawMethodResponse;
-  const payload = await buildV1TestPayload(rawMethod, values);
-  const resultRes = await testMethodMultipart(v1TestFormData(payload));
+  const { files, rest } = splitLocalFiles(values);
+  const payload = await buildV1TestPayload(rawMethod, rest);
+  const form = v1TestFormData(payload);
+  for (const [code, f] of files) form.append(code, f.part());
+  const resultRes = await testMethodMultipart(form);
   if (!resultRes.ok) {
     throw await executionError(resultRes, { code: "TEST_EXECUTION_FAILED", label: "Execution failed", path: TEST_PATH, tag: "ad-test" });
   }

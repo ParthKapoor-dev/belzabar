@@ -1,4 +1,6 @@
+import { readFileSync, statSync } from "fs";
 import { readFile } from "fs/promises";
+import { basename } from "path";
 import { prompts, getOutputMode, CliError } from "@belzabar/core";
 import type { MethodField } from "./types/common";
 
@@ -61,6 +63,80 @@ async function readInputsArg(arg: string): Promise<Record<string, unknown>> {
 }
 
 /**
+ * A local file for a FILE input (`--input <code>=@<path>`). It is uploaded the way the AD
+ * screen and app pages upload one: a multipart file part named by the input (live: the method
+ * then sees the file's name, MIME type, size and base64 contents). In JSON it shows as
+ * `{file, name, size, type}`, never its bytes.
+ */
+export class LocalFileInput {
+  constructor(
+    readonly path: string,
+    readonly name: string,
+    readonly size: number,
+  ) {}
+
+  /** The part's MIME type, from the file extension (as a browser sends it). */
+  get type(): string {
+    return Bun.file(this.path).type;
+  }
+
+  /** The multipart file part: the bytes under the file's own name (a Bun.file part would send its whole path as the name). */
+  part(): File {
+    return new File([readFileSync(this.path)], this.name, { type: this.type });
+  }
+
+  toJSON(): Record<string, unknown> {
+    return { file: this.path, name: this.name, size: this.size, type: this.type };
+  }
+}
+
+/** `@path` for a FILE input → the checked local file (FILE_NOT_FOUND when it is not a readable file). */
+function localFile(key: string, raw: string): LocalFileInput {
+  const path = raw.slice(1);
+  let size: number;
+  try {
+    const st = statSync(path);
+    if (!st.isFile()) throw new Error("not a file");
+    size = st.size;
+  } catch (err) {
+    throw new CliError(`--input ${key}=@${path}: cannot read the file (${(err as Error).message}).`, { code: "FILE_NOT_FOUND", details: { key, path } });
+  }
+  return new LocalFileInput(path, basename(path), size);
+}
+
+/**
+ * Apply `--input k=v` pairs (typed by the method's input types) on top of `values`. A FILE
+ * input given `@path` becomes a {@link LocalFileInput}. An unknown key is INVALID_INPUT.
+ */
+export function applyInputPairs(inputs: MethodField[], given: Record<string, unknown>, pairs: readonly string[]): Record<string, unknown> {
+  const values = { ...given };
+  const known = new Map(inputs.map((i) => [i.code, i]));
+  for (const p of pairs) {
+    const [k, v] = splitInputPair(p);
+    if (!known.has(k)) {
+      throw new CliError(`--input ${k}: the method has no input '${k}'. Inputs: ${[...known.keys()].join(", ") || "(none)"}.`, {
+        code: "INVALID_INPUT",
+        details: { key: k, inputs: [...known.keys()] },
+      });
+    }
+    const type = String(known.get(k)!.type ?? "");
+    values[k] = type.toUpperCase() === "FILE" && v.startsWith("@") ? localFile(k, v) : coerceInputValue(v, type);
+  }
+  return values;
+}
+
+/** The local files among run values (FILE inputs given `@path`), and the other values. */
+export function splitLocalFiles(values: Record<string, unknown>): { files: Array<[string, LocalFileInput]>; rest: Record<string, unknown> } {
+  const files: Array<[string, LocalFileInput]> = [];
+  const rest: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(values)) {
+    if (v instanceof LocalFileInput) files.push([k, v]);
+    else rest[k] = v;
+  }
+  return { files, rest };
+}
+
+/**
  * Apply `--input k=v` pairs (typed by the method's input types) on top of `values`, keep only
  * the method's inputs, and fail MISSING_INPUT when a required one is absent (`from` names the
  * source in the message).
@@ -72,18 +148,7 @@ export function resolveInputValues(
   from: string,
   details: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  const values = { ...given };
-  const known = new Map(inputs.map((i) => [i.code, i]));
-  for (const p of pairs) {
-    const [k, v] = splitInputPair(p);
-    if (!known.has(k)) {
-      throw new CliError(`--input ${k}: the method has no input '${k}'. Inputs: ${[...known.keys()].join(", ") || "(none)"}.`, {
-        code: "INVALID_INPUT",
-        details: { key: k, inputs: [...known.keys()] },
-      });
-    }
-    values[k] = coerceInputValue(v, String(known.get(k)!.type ?? ""));
-  }
+  const values = applyInputPairs(inputs, given, pairs);
   const collected: Record<string, unknown> = {};
   const missing: string[] = [];
   for (const input of inputs) {

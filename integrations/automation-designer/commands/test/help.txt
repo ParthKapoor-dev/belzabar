@@ -33,6 +33,11 @@ Flags:
   --input <KEY=VALUE>   One input value (repeatable), applied on top of --inputs
                         or --case. Typed by the method's input type (non-text
                         types parse as JSON). An unknown key is INVALID_INPUT.
+                        A FILE input takes a local file: --input file=@./sheet.xlsx
+                        uploads it as a multipart file part named by the input,
+                        as the AD screen does (the method gets its name, MIME
+                        type, size and base64 contents; FILE_NOT_FOUND when the
+                        file cannot be read). On other types @ is plain text.
                         Without --inputs/--input/--case the values are prompted
                         for (refused with --llm).
   --case <FILE>         Take the inputs AND the expectations from a test-case file
@@ -164,6 +169,7 @@ Notes:
 Examples:
   wi-impl ad test 4a1b2c3d... --env <env> --inputs ./in.json --expect greetingOut='Hello World'
   wi-impl ad test 4a1b2c3d... --env <env> --input name=World --expect 'greeting=Hello, World' --llm
+  wi-impl ad test 4a1b2c3d... --env <env> --input file=@./targets.xlsx --input stageId=7 --llm
   wi-impl ad test 4a1b2c3d... --env <env> --case ./cases/greet.ok.1.json --compare-published --yes --llm
   wi-impl ad test 4a1b2c3d... --env <env> --cases ./cases.jsonl --yes --llm
   wi-impl ad test 4a1b2c3d... --env <env> --cases ./cases.jsonl --compare-published --ignore '*.updatedAt' --ignore-order --yes --llm

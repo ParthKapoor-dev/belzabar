@@ -433,3 +433,70 @@ describe("ad run", () => {
     expect(resp.token).toBe("a-data-field"); // a method's own data field is kept
   });
 });
+
+// L7: a FILE input given `--input k=@path` is uploaded as a multipart file part named by the
+// input, as the AD screen (test route) and an app page (execute route) send one (live: the
+// method then sees the file's name, MIME type, size and base64 contents).
+describe("FILE inputs (L7)", () => {
+  /** The fixture method with cityCode as a FILE input. */
+  const fileBody = () => {
+    const b = rawBody();
+    const def = JSON.parse(b.jsonDefinition);
+    def.inputs[0].type = "FILE";
+    b.jsonDefinition = JSON.stringify(def);
+    return b;
+  };
+  const upload = () => {
+    const p = join(scratchDir("ad-file-input"), "sheet.xlsx");
+    writeFileSync(p, "PK-bytes");
+    return p;
+  };
+  const parts = (req: RecordedRequest) => JSON.parse(req.body ?? "[]") as Array<[string, string]>;
+
+  test("ad test --input k=@path sends the file as a part named by the input, not as a testValue", async () => {
+    const f = wire(okTestResponse, fileBody());
+    const r = await runCommand(testCommand, [UUID, "--input", `cityCode=@${upload()}`, "--input", "displayName=D"], { env: "t-s4b-run" });
+    expect(r.envelope?.ok).toBe(true);
+    const req = f.requests.find((q) => q.url.endsWith("/chain/test"))!;
+    expect(parts(req)).toContainEqual(["cityCode", "<file sheet.xlsx>"]);
+    const inner = JSON.parse((await testBody(f)).jsonDefinition);
+    expect(inner.inputs[0].testValue).toBeUndefined();
+    expect(inner.inputs[1].testValue).toBe("D");
+    // no "object input" route warning for an upload
+    expect(JSON.stringify(r.envelope?.meta ?? {}) + r.stderr).not.toContain("is an object");
+  });
+
+  test("a missing file is FILE_NOT_FOUND before anything runs; @ on a text input stays text", async () => {
+    const f = wire(okTestResponse, fileBody());
+    const r = await runCommand(testCommand, [UUID, "--input", "cityCode=@/nonexistent/x.xlsx", "--input", "displayName=D"], { env: "t-s4b-run" });
+    expect(r.envelope?.error?.code).toBe("FILE_NOT_FOUND");
+    expect(f.requests.some((q) => q.url.endsWith("/chain/test"))).toBe(false);
+    const g = wire(okTestResponse);
+    await runCommand(testCommand, [UUID, "--input", "cityCode=@handle", "--input", "displayName=D"], { env: "t-s4b-run" });
+    expect(JSON.parse((await testBody(g)).jsonDefinition).inputs[0].testValue).toBe("@handle");
+  });
+
+  test("ad run --input k=@path posts multipart: the file part plus every other input as text", async () => {
+    const f = wire(okTestResponse, fileBody());
+    const r = await runCommand(runCommandModule, [UUID, '{"extra": {"a": 1}}', "--input", `cityCode=@${upload()}`, "--input", "displayName=D"], { env: "t-s4b-run" });
+    expect(r.envelope?.ok).toBe(true);
+    expect((r.envelope?.data as any).bodyFormat).toBe("multipart");
+    const req = f.requests.find((q) => q.url.includes("/chain/execute/"))!;
+    expect(parts(req)).toEqual([
+      ["extra", '{"a":1}'],
+      ["displayName", "D"],
+      ["cityCode", "<file sheet.xlsx>"],
+    ]);
+    expect(JSON.stringify(r.envelope?.meta ?? {}) + r.stderr).toContain("reaches the method as text");
+  });
+
+  test("ad run --input without a file keeps the JSON body; an unknown key is INVALID_INPUT", async () => {
+    const f = wire(okTestResponse);
+    const r = await runCommand(runCommandModule, [UUID, "--input", "cityCode=C"], { env: "t-s4b-run" });
+    expect((r.envelope?.data as any).bodyFormat).toBe("json");
+    expect(JSON.parse(f.requests.find((q) => q.url.includes("/chain/execute/"))!.body!)).toEqual({ cityCode: "C" });
+    expect(JSON.stringify(r.envelope?.meta ?? {}) + r.stderr).not.toContain("No payload provided");
+    const bad = await runCommand(runCommandModule, [UUID, "--input", "nope=1"], { env: "t-s4b-run" });
+    expect(bad.envelope?.error?.code).toBe("INVALID_INPUT");
+  });
+});

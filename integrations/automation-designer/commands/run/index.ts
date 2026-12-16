@@ -8,11 +8,14 @@ import { adApi } from "../../lib/api/index";
 import { AD_LONG_OP_TIMEOUT_MS } from "../../lib/api/v1";
 import { resolveMethodRef } from "@belzabar/core/platform";
 import { calleeDrafts, ranVersionOf, runWarnings, unpublishedDraftOf, type RanVersion } from "../../lib/run-context";
-import type { MethodState } from "../../lib/types/common";
+import { applyInputPairs, splitLocalFiles } from "../../lib/input-collector";
+import type { HydratedMethod, MethodState } from "../../lib/types/common";
 
 interface RunMethodArgs {
   publishedId: string;
   payloadArg?: string;
+  /** --input k=v pairs, applied on top of the payload (a FILE input takes @path). */
+  inputPairs: string[];
   raw: boolean;
   stream: boolean;
   repeat: number;
@@ -33,6 +36,8 @@ interface RunMethodData {
   ranVersion: RanVersion | null;
   path: string;
   payloadType: string;
+  /** "multipart" when a FILE input was given as a local file (uploaded as a file part); else "json". */
+  bodyFormat: "json" | "multipart";
   response: unknown;
   responseFormat: "json" | "text" | "stream";
   /** Progressive chunks — present only when responseFormat === "stream". */
@@ -104,6 +109,23 @@ function redact<T>(value: T): T {
   return redactSecrets(value, { keys: "headers" });
 }
 
+const isObjPayload = (p: unknown): p is Record<string, unknown> => !!p && typeof p === "object" && !Array.isArray(p);
+
+/**
+ * The execute route's upload body, as an app page sends it (live): one multipart field per
+ * input, each local file as a file part named by its input; other values as text (JSON text for
+ * a non-string), a null input left out.
+ */
+export function uploadForm(files: Array<[string, { part(): File }]>, rest: Record<string, unknown>): FormData {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(rest)) {
+    if (v === null || v === undefined) continue;
+    form.append(k, typeof v === "string" ? v : JSON.stringify(v));
+  }
+  for (const [k, f] of files) form.append(k, f.part());
+  return form;
+}
+
 export const args = defineArgs({
   command: "wi-impl ad run",
   positionals: [
@@ -115,6 +137,7 @@ export const args = defineArgs({
     raw: { type: "boolean" },
     stream: { type: "boolean" },
     repeat: { type: "number", integer: true, min: 1, max: 100, default: 1 },
+    input: { type: "string", repeatable: true },
   },
   exclusive: [["stream", "repeat"]],
 });
@@ -127,23 +150,26 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
     return {
       publishedId: positionals.publishedId,
       payloadArg: positionals.payload,
+      inputPairs: flags.input,
       raw: flags.raw,
       stream: flags.stream,
       repeat: flags.repeat,
       yes: flags.yes,
     };
   },
-  async execute({ publishedId: idArg, payloadArg, raw, stream, repeat, yes }, context) {
+  async execute({ publishedId: idArg, payloadArg, inputPairs, raw, stream, repeat, yes }, context) {
     const publishedId = resolveMethodRef(idArg);
-    const payload = await resolvePayload(payloadArg);
+    let payload = await resolvePayload(payloadArg);
 
     // A DRAFT uuid executes the draft's own saved body (unpublished changes
     // included), not the published copy: say so, and name the published copy.
     let inputState: MethodState | null = null;
     let publishedUuid: string | null | undefined;
     let ranVersion: RanVersion | null = null;
+    let method: HydratedMethod | null = null;
     try {
       const m = await adApi.fetchMethod(publishedId, "v1");
+      method = m;
       inputState = m.state;
       ranVersion = ranVersionOf(m);
       // a published uuid whose draft moved on, and callees whose drafts do not run here
@@ -161,8 +187,22 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
       if (e instanceof CliError && e.code === "METHOD_NOT_FOUND") throw e;
       // state unknown — execute anyway (reported as inputState:null)
     }
-    if (!payloadArg) {
+    if (inputPairs.length > 0) {
+      if (!method) throw new CliError(`--input needs the method's inputs, and ${publishedId} could not be read.`, { code: "METHOD_UNREADABLE" });
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new CliError("--input applies on top of a JSON object payload; this payload is not an object.", { code: "INVALID_PAYLOAD" });
+      }
+      payload = applyInputPairs(method.inputs, payload as Record<string, unknown>, inputPairs);
+    } else if (!payloadArg) {
       context.warn("No payload provided. Using empty object '{}'.");
+    }
+    const upload = isObjPayload(payload) ? splitLocalFiles(payload) : null;
+    const multipart = !!upload && upload.files.length > 0;
+    if (multipart) {
+      context.warn(
+        `${upload!.files.map(([k]) => k).join(", ")} is uploaded as a file, so the request is multipart (as an app page sends an upload): ` +
+          "every other input reaches the method as text (a JSON list or object as its JSON text, true as 'true').",
+      );
     }
 
     if (repeat > 1) {
@@ -180,7 +220,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
         method: "POST",
         authMode: "Raw",
         ...(stream ? { headers: { Accept: "application/stream+json" } } : {}),
-        body: JSON.stringify(payload),
+        body: multipart ? uploadForm(upload!.files, upload!.rest) : JSON.stringify(payload),
         // Long-running methods; a stream stays open for as long as the method runs.
         timeoutMs: stream ? "none" : AD_LONG_OP_TIMEOUT_MS,
       });
@@ -212,6 +252,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
         ranVersion,
         path,
         payloadType,
+        bodyFormat: multipart ? "multipart" : "json",
         response: final,
         responseFormat: "stream",
         streamChunks: result.chunks.map(redactString),
@@ -245,6 +286,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
         ranVersion,
         path,
         payloadType,
+        bodyFormat: multipart ? "multipart" : "json",
         response: redact(json),
         responseFormat: "json",
       };
@@ -259,6 +301,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
         ranVersion,
         path,
         payloadType,
+        bodyFormat: multipart ? "multipart" : "json",
         response: redactString(text),
         responseFormat: "text",
       };

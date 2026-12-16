@@ -18,6 +18,16 @@ Arguments:
                       length), never as a file name.
 
 Flags:
+  --input <KEY=VALUE> One input value (repeatable), applied on top of the
+                      payload and typed by the method's input type (non-text
+                      types parse as JSON); an unknown key is INVALID_INPUT.
+                      A FILE input takes a local file: --input file=@./x.xlsx
+                      uploads it the way an app page does: the request becomes
+                      multipart/form-data, one field per input plus the file
+                      part (data.bodyFormat "multipart"). Every other input
+                      then reaches the method as text (a list or object as its
+                      JSON text, true as "true"), as from the page; a warning
+                      says so. FILE_NOT_FOUND when the file cannot be read.
   --raw               Include raw payload in output.
   --repeat <N>        Run N times (1-100) and report data.repeat {runs,
                       serverMs, wallMs}, each {min, median, max, values[]}
@@ -58,4 +68,5 @@ Examples:
   wi-impl ad run 40ba5566efa95b033ef7af8f7f30ee09 '{"type":"LT262A"}' --env <env>
   wi-impl ad run 40ba5566efa95b033ef7af8f7f30ee09 ./data/payload.json --env <env> --raw --llm
   wi-impl ad run 40ba5566efa95b033ef7af8f7f30ee09 '{"q":"hello"}' --env <env> --stream
+  wi-impl ad run 40ba5566efa95b033ef7af8f7f30ee09 --input file=@./targets.xlsx --input stageId=7 --env <env>
   wi-impl ad run 40ba5566efa95b033ef7af8f7f30ee09 ./data/payload.json --env <env> --repeat 5 --yes

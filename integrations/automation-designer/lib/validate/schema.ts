@@ -23,9 +23,12 @@ const STEP_TYPES = ["EXISTING_SERVICE", "CUSTOM_CODE"] as const;
 /** Server enum (400 on anything else). */
 const CC_LANGUAGES = ["JAVA", "COBOL", "PYTHON", "JAVASCRIPT", "PERL"] as const;
 const CC_EXECUTORS = ["CODE_LAMBDA", "NODEJS_LAMBDA", "INTERNAL_SERVER"] as const;
-/** Data types: the team's documented set plus CUSTOM and ENUM (both seen live on a dev env). */
+/**
+ * Data types: the team's documented set plus CUSTOM and ENUM (both seen live on a dev env) and
+ * FILE (an upload method's input: `ad test` / `ad run --input k=@path` upload a local file).
+ */
 export const DATA_TYPES = new Set([
-  "STRING", "TEXT", "NUMBER", "INTEGER", "FLOAT", "BOOLEAN", "OBJECT", "ARRAY", "JSON", "DATE", "TIMESTAMP", "CUSTOM", "ENUM",
+  "STRING", "TEXT", "NUMBER", "INTEGER", "FLOAT", "BOOLEAN", "OBJECT", "ARRAY", "JSON", "DATE", "TIMESTAMP", "CUSTOM", "ENUM", "FILE",
 ]);
 
 const nStr = z.string().nullable().optional();

@@ -11,6 +11,7 @@
 import { isObj, str } from "@belzabar/core";
 import { adApi } from "./api/index";
 import { fingerprintMethod } from "./fingerprint";
+import { LocalFileInput } from "./input-collector";
 import type { HydratedMethod } from "./types/common";
 
 export interface RanVersion {
@@ -136,6 +137,7 @@ export function testRouteInputWarnings(m: HydratedMethod, rows: Array<Record<str
   for (const values of rows) {
     for (const [code, v] of Object.entries(values)) {
       const type = typeOf.get(code) ?? "";
+      if (v instanceof LocalFileInput) continue; // an upload: a file part, the same on both routes
       if (v !== null && typeof v === "object") objects.add(code);
       else if (isJsonText(v) && type !== "" && type !== "TEXT" && type !== "STRING") text.add(code);
     }
