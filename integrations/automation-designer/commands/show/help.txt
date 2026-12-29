@@ -39,7 +39,10 @@ changes an alias). `migrate run` does not carry an alias to the target env.
 `summary.deprecated: true` (flags "deprecated" in --compact / --story) marks
 a deprecated method.
 A method with no steps (a built-in service) shows its inputs and outputs
-without flags, with a `note`.
+without flags; every view says so in a `note` (--story: in Approach).
+The automation-API uuid of a method (automationAPIId in steps, apiUuid in
+`ad find`) shows the method itself, with a warning naming its uuid; other
+commands refuse it with AD_API_UUID (details.methodUuid).
 
 The --llm payload is lean: no request echo, empty/null fields dropped, SQL and
 code bodies only when asked for (--sql / --code / --full / --service-detail),

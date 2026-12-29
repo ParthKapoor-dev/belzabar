@@ -18,6 +18,7 @@ import {
   identityForStep,
   inputPairs,
   renderCompact,
+  steplessNote,
   stepGates,
   storedSummaryOf,
   storyMarkdown,
@@ -39,7 +40,7 @@ import type {
 } from "../../lib/types/common";
 import type { V1RawMethodResponse } from "../../lib/types/v1-wire";
 import type { V2MethodResponse } from "../../lib/types/v2-wire";
-import { assertNotKnownDeleted, fetchMethodChecked, fetchViewMethod } from "../../lib/view-fetch";
+import { assertNotKnownDeleted, fetchMethodChecked, fetchViewMethod, followApiUuid, methodOfApiUuid } from "../../lib/view-fetch";
 import { assertEnvsAlone, fanOut, isFanOut, parseEnvsFlag, presentFanOut, type FanOutData } from "../../lib/fan-out";
 
 // Moved to lib/method-view.ts (shared with --compact / --story); re-exported for callers/tests.
@@ -581,7 +582,7 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
       source = "file";
     } else if (flags.version !== null) {
       // D31: an older version, through the chain's history (the side follows the uuid's state).
-      const current = await fetchMethodChecked(target.uuid, "v1");
+      const current = await followApiUuid(target.uuid, context.warn.bind(context), (u) => fetchMethodChecked(u, "v1"));
       const full = await getVersionOf(current, current.category?.name ?? "", flags.version);
       method = {
         ...parseVersionBody(full),
@@ -605,7 +606,8 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
       // output keys (`key→fieldCode`) are what `ad save` ops / `create --spec`
       // take. V1 names inputs by UI label and drops the service output key.
       source = "fresh";
-      method = await fetchViewMethod(target.uuid, context.warn.bind(context));
+      const warn = context.warn.bind(context);
+      method = await followApiUuid(target.uuid, warn, (u) => fetchViewMethod(u, warn));
     } else {
       const uuid = target.uuid;
       const cached = await CacheManager.loadSwr(uuid);
@@ -618,10 +620,14 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
         await assertNotKnownDeleted(uuid); // a cached copy of a method seen deleted since
         const ageMinutes = Math.round(Math.max(0, Date.now() - cached.savedAt) / 60000);
         cacheInfo = { savedAt: new Date(cached.savedAt).toISOString(), ageMinutes, version: m.version };
-        const probe = await adApi.fetchRawMethod(uuid, "v1").catch(() => null);
+        let isApi = false; // cached under its API uuid by an older wi-impl: read again below
+        const probe = await adApi.fetchRawMethod(uuid, "v1").catch((e: unknown) => { isApi = methodOfApiUuid(e) !== null; return null; });
         const serverVersion = probe && typeof (probe as { version?: unknown }).version === "number" ? (probe as { version: number }).version : undefined;
         if (serverVersion !== undefined) cacheInfo.serverVersion = serverVersion;
-        if (serverVersion !== undefined && serverVersion !== m.version) {
+        if (isApi) {
+          m = null;
+          cacheInfo = undefined;
+        } else if (serverVersion !== undefined && serverVersion !== m.version) {
           context.warn(`Cached copy was v${m.version} (${ageMinutes} min old); the server has v${serverVersion} — read fresh.`);
           m = null;
           cacheInfo = undefined;
@@ -637,9 +643,9 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
       if (!m || flags.force || flags.step !== null || apiVersion === "v2" || m.sourceVersion !== apiVersion) {
         source = "fresh";
         // V1 serves soft-deleted methods: fetchMethodChecked reads V2 beside it.
-        m = await fetchMethodChecked(uuid, apiVersion);
+        m = await followApiUuid(uuid, context.warn.bind(context), (u) => fetchMethodChecked(u, apiVersion));
         // A degraded parse (a definition lookup failed) is not cached.
-        if (apiVersion === "v1" && !m.unresolvedServices?.length) await CacheManager.save(uuid, m);
+        if (apiVersion === "v1" && !m.unresolvedServices?.length) await CacheManager.save(m.uuid || uuid, m);
       }
       method = m;
 
@@ -706,7 +712,7 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
           spel: flags.full || flags.step !== null,
         },
       });
-      const lean = pruneEmpty<CompactData>({ view: "compact", ...viewSource, ...view });
+      const lean = pruneEmpty<CompactData>({ view: "compact", ...viewSource, ...view, ...(target.kind === "uuid" ? { note: steplessNote(method) } : {}) });
       // Asked for → always a list (D5): pruneEmpty drops an empty one.
       if (view.blocks && !lean.blocks) lean.blocks = [];
       return ok<ShowData>(lean, { sourceVersion: method.sourceVersion });
@@ -717,7 +723,7 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
     const includeVariables = flags.variables || flags.full;
     const includeOutputs = flags.outputs || flags.full;
     const bodies = { code: flags.code || flags.full, sql: flags.sql || flags.full };
-    // A stepless method (a built-in service) has nothing but its contract to show (D5).
+    // A stepless method (usually a built-in service) has nothing but its contract to show (D5).
     const stepless = method.parsedSteps.length === 0;
 
     let stepDetail: StepDetailView | null = null;
@@ -738,7 +744,7 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
       sourceVersion: method.sourceVersion,
       ...(cacheInfo && source !== "fresh" ? { cache: cacheInfo } : {}),
       ...(history ? { history } : {}),
-      ...(stepless && target.kind === "uuid" ? { note: "No steps: a built-in service method (no source to show); its contract is `inputs` / `outputs`." } : {}),
+      ...(target.kind === "uuid" ? { note: steplessNote(method) } : {}),
       summary: {
         name: method.name,
         alias: method.aliasName,

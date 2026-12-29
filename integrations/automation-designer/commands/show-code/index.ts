@@ -3,7 +3,7 @@ import { adApi } from "../../lib/api/index";
 import { resolveMethodRef } from "@belzabar/core/platform";
 import { AD_V2_FLAG, apiVersionOf } from "../../lib/args/common";
 import type { CustomCodeStep, HydratedMethod } from "../../lib/types/common";
-import { identityForStep } from "../../lib/method-view";
+import { identityForStep, isBuiltIn } from "../../lib/method-view";
 
 interface ShowCodeArgs {
   uuid: string;
@@ -33,6 +33,9 @@ interface ShowCodeData {
  */
 function noCodeError(method: HydratedMethod): CliError {
   const steps = method.parsedSteps.map(s => `${s.orderIndex} ${s.kind}${identityForStep(s) ? ` ${identityForStep(s)}` : ""}`);
+  if (steps.length === 0 && !isBuiltIn(method)) {
+    return new CliError(`'${method.name}' has no steps yet, so there is no source to show.`, { code: "NO_CUSTOM_CODE", details: { uuid: method.uuid, builtIn: false, steps: [] } });
+  }
   if (steps.length === 0) {
     return new CliError(
       `'${method.name}' is a built-in service method: it has no steps, so there is no source to show. Its contract: 'wi-impl ad show ${method.uuid}'.`,

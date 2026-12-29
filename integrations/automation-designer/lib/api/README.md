@@ -25,6 +25,9 @@ wire modules directly when they need a raw body or a V1-only route.
 - **Not found.** A 404, or a 200 with an empty body, on a chain GET is `METHOD_NOT_FOUND`.
   V1 keeps serving soft-deleted records; the V2 route answers them as not found, which is
   why the read commands confirm a V1 read on V2 ([`../view-fetch.ts`](../view-fetch.ts)).
+- **API uuids.** The chain routes also answer a method's automation-API uuid, with the API's own
+  record (V1) or a body without an identity (V2). Both raw reads refuse it as `AD_API_UUID`, with
+  `details.methodUuid`; `ad show` follows it (`followApiUuid` in [`../view-fetch.ts`](../view-fetch.ts)).
 - **Long operations** (test, execute, publish, suites, restore) pass
   `AD_LONG_OP_TIMEOUT_MS` (10 min).
 - Parsing needs the service resolver (see [`../parser/README.md`](../parser/README.md));

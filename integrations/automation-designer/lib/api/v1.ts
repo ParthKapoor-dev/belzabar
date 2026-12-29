@@ -5,10 +5,10 @@
 // a V1 body parsed without it misclassifies SQL / echo steps. Prefer
 // lib/api/index.ts:adApi; a few callers need the raw wire directly.
 
-import { apiError, apiFetch, badJsonError, CliError, Config, ensureApiOk, expectFound, httpError, isObj, readJsonOrNull, redactSecrets, redactString } from "@belzabar/core";
+import { apiError, apiFetch, asObj, badJsonError, CliError, Config, ensureApiOk, expectFound, httpError, isObj, readJsonOrNull, redactSecrets, redactString, str } from "@belzabar/core";
 import { exactNumbers } from "../decimal";
 import type { V1AutomationDefinition, V1RawMethodResponse } from "../types/v1-wire";
-import { adChainPath, fetchRawChain } from "@belzabar/core/platform";
+import { adChainPath, fetchRawChain, normalizeUuid } from "@belzabar/core/platform";
 
 /**
  * Per-call timeout for long server-side operations (`/chain/test`, execute,
@@ -59,9 +59,43 @@ export async function fetchRawMethod(uuid: string): Promise<V1RawMethodResponse>
     onError: (res) => apiError(res, { path, code: adErrorCode }),
     badJson: (text, res) => badJsonError(text, res, path),
   });
-  if (got.found) return got.body;
+  if (got.found) {
+    await refuseApiRecord(uuid, got.body);
+    return got.body;
+  }
   if (got.reason === "http-404") throw await httpError(got.res, notFound);
   return expectFound<V1RawMethodResponse>(null, notFound);
+}
+
+/**
+ * The chain routes also answer a method's automation-API uuid (what a step stores as
+ * `automationAPIId`), with the API's own record: no steps and no method uuid. Refuse it as
+ * AD_API_UUID, naming the method uuid: read as a method it is an empty "Unknown" one.
+ */
+async function refuseApiRecord(uuid: string, body: unknown): Promise<void> {
+  if (!isObj(body) || body.jsonDefinition !== undefined || !isObj(body.automationSystem) || body.serviceChainId == null) return;
+  const service = str(body.automationSystem.name) ?? "";
+  const method = str(body.uri) ?? "";
+  if (!service || !method) return;
+  const draft = body.state === "DRAFT";
+  const methodUuid = await methodUuidOf(service, method, draft).catch(() => null);
+  throw new CliError(
+    `${uuid} is the automation-API uuid of ${service}/${method}${draft ? " (draft)" : ""} (what steps store as automationAPIId), not a method uuid. ` +
+      (methodUuid ? `The method is ${methodUuid}.` : `Find the method with \`wi-impl ad find --exact ${method}\`.`),
+    { code: "AD_API_UUID", details: { apiUuid: uuid, service, method, ...(methodUuid ? { methodUuid } : {}) } },
+  );
+}
+
+/** The published method's uuid from its API contract, or its draft's. */
+async function methodUuidOf(service: string, method: string, draft: boolean): Promise<string | null> {
+  const contract = asObj(await fetchChildMethodInfo(service, method));
+  const published = normalizeUuid(contract?.methodUUID ?? contract?.serviceChainUID);
+  if (!draft || !published) return published;
+  const got = await fetchRawChain<V1RawMethodResponse>(published, {
+    onError: (res) => apiError(res, { path: adChainPath(published), code: adErrorCode }),
+    badJson: (text, res) => badJsonError(text, res, adChainPath(published)),
+  });
+  return got.found ? normalizeUuid(got.body.referenceId) : null;
 }
 
 export async function fetchAutomationDefinition(

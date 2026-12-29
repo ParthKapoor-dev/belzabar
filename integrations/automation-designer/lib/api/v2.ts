@@ -6,6 +6,7 @@
 import { apiFetch, CliError, currentCacheEnv, ensureApiOk, expectJson } from "@belzabar/core";
 import { markMethodGone, unmarkMethodGone } from "../method-finder";
 import type { V2MethodResponse } from "../types/v2-wire";
+import { fetchRawMethod as fetchV1Method } from "./v1";
 
 function checkResponse(response: Response, path: string): Promise<void> {
   return ensureApiOk(response, { path, code: "AD_API_ERROR" });
@@ -44,6 +45,8 @@ export async function fetchRawMethod(uuid: string): Promise<V2MethodResponse> {
   const response = await apiFetch(path, { method: "GET", authMode: "Bearer" });
   try {
     const body = await fetchChainJson<V2MethodResponse>(response, path, uuid);
+    // No identity at all: an automation-API uuid. The V1 read names the method (AD_API_UUID).
+    if (!body.uuid && !body.metadata) await fetchV1Method(uuid);
     await unmarkMethodGone(currentCacheEnv(), uuid);
     return body;
   } catch (err) {

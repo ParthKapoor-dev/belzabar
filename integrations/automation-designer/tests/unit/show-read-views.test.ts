@@ -3,7 +3,7 @@
 // (D30), --version N (D31) and canonical callee categories (D36).
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readFileSync } from "fs";
-import { fakeFetch, respond, runCommand, withTempEnvConfig, type RecordedRequest } from "@belzabar/core/testing";
+import { caughtCliError, fakeFetch, respond, runCommand, withTempEnvConfig, type RecordedRequest } from "@belzabar/core/testing";
 import showCommand from "../../commands/show/index";
 import showCodeCommand from "../../commands/show-code/index";
 import { adApi } from "../../lib/api/index";
@@ -144,11 +144,53 @@ describe("D5: shapes do not depend on the method", () => {
     expect(plain.blocks).toBeUndefined();
   });
   test("a stepless (built-in) method shows its inputs and outputs without flags", async () => {
-    const data = (await show(parsed({ steps: [] }), [])).envelope?.data as any;
+    const builtIn = () => {
+      const m = body({ steps: [] });
+      m.metadata = { ...m.metadata, state: "PUBLISHED", service: { ...m.metadata!.service, systemService: true } } as never;
+      return parseV2Method(m);
+    };
+    const data = (await show(builtIn(), [])).envelope?.data as any;
     expect(data.steps).toEqual([]);
     expect(data.inputs.map((i: any) => i.code)).toEqual(["name", "size"]);
     expect(data.outputs.map((o: any) => o.code)).toEqual(["response"]);
     expect(data.note).toContain("built-in");
+    expect(((await show(builtIn(), ["--compact"])).envelope?.data as any).note).toBe(data.note);
+    expect(((await show(builtIn(), ["--story"])).envelope?.data as any).markdown).toContain("built-in service method");
+    // an empty user draft is not a built-in
+    expect(((await show(parsed({ steps: [] }), [])).envelope?.data as any).note).toBe("No steps yet: this draft does nothing.");
+  });
+});
+
+describe("an automation-API uuid is not a method uuid", () => {
+  const API_UUID = "a".repeat(32);
+  const METHOD = "4bd184c20140dd9fb25493eb3e95227d";
+  const routes = {
+    [`GET /rest/api/automation/chain/${API_UUID}*`]: { uuid: `${API_UUID}    `, uri: "m.readviews", automationSystem: { name: "Sandbox" }, serviceChainId: 7, state: "PUBLISHED" },
+    [`GET /rest/api/automation/chain/v2/${API_UUID}*`]: { inputs: [{ key: "name", name: "name", type: "CUSTOM" }], steps: [], outputs: [] },
+    "GET /rest/api/automation-systems/Sandbox/automation-apis/m.readviews": { uuid: API_UUID, methodUUID: METHOD },
+    [`GET /rest/api/automation/chain/v2/${METHOD}*`]: () => body(),
+    [`GET /rest/api/automation/chain/${METHOD}*`]: { uuid: METHOD, automationState: "DRAFT", version: 3, jsonDefinition: JSON.stringify({ name: "m.readviews", services: [], inputs: [] }) },
+  };
+
+  test("ad show follows it to the method, with a warning, in every view", async () => {
+    using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } }, activeEnv: "t-dev" });
+    using _ff = fakeFetch(routes).install();
+    for (const flags of [["--force"], ["--compact"], ["--story"]]) {
+      const r = await runCommand(showCommand, [API_UUID, ...flags], { env: "t-dev" });
+      const d = r.envelope?.data as any;
+      expect([d.name ?? d.summary.name, d.uuid ?? d.summary.uuid]).toEqual(["m.readviews", METHOD]);
+      expect(JSON.stringify(r.envelope?.meta.warnings)).toContain(`The method is ${METHOD}`);
+    }
+  });
+
+  test("other reads refuse it and name the method", async () => {
+    using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } }, activeEnv: "t-dev" });
+    using _ff = fakeFetch(routes).install();
+    for (const version of ["v1", "v2"] as const) {
+      const err = await caughtCliError(adApi.fetchMethod(API_UUID, version));
+      expect(err.code).toBe("AD_API_UUID");
+      expect(err.details).toMatchObject({ methodUuid: METHOD, service: "Sandbox", method: "m.readviews" });
+    }
   });
 });
 
@@ -288,7 +330,7 @@ describe("D2: a cached copy is checked against the server's version", () => {
 describe("D7: show-code says why there is no code", () => {
   test("a stepless method is a built-in service; otherwise the steps are listed", async () => {
     using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
-    const builtIn = parsed({ steps: [] });
+    const builtIn = { ...parsed({ steps: [] }), state: "PUBLISHED" as const };
     spies.push(spyOn(adApi, "fetchMethod").mockResolvedValueOnce(builtIn).mockResolvedValueOnce(parsed()));
     const a = await runCommand(showCodeCommand, [builtIn.uuid], { env: "t-dev" });
     expect(a.envelope?.ok).toBe(false);

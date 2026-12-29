@@ -1,7 +1,7 @@
 // The fresh V2 read behind `show --compact` / `--story` and `outputs`, so the
 // views agree on names (V2 keys = what save ops and create specs take).
 
-import { CliError, currentCacheEnv } from "@belzabar/core";
+import { CliError, currentCacheEnv, isObj } from "@belzabar/core";
 import { adApi } from "./api/index";
 import * as v2 from "./api/v2";
 import { isMethodGone } from "./method-finder";
@@ -22,9 +22,27 @@ export async function fetchViewMethod(uuid: string, warn: (m: string) => void): 
     if (loops.length > 0) warn(legacyLoopShowWarning(loops));
     return method;
   } catch (err) {
-    if (err instanceof CliError && err.code === "METHOD_NOT_FOUND") throw err;
+    if (err instanceof CliError && (err.code === "METHOD_NOT_FOUND" || err.code === "AD_API_UUID")) throw err;
     warn(`V2 read failed (${(err as Error).message}); showing the V1 parse, whose input names are UI labels, not save keys.`);
     return adApi.fetchMethod(uuid, "v1");
+  }
+}
+
+/** The method uuid an AD_API_UUID refusal names, if `err` is one. */
+export function methodOfApiUuid(err: unknown): string | null {
+  const id = err instanceof CliError && err.code === "AD_API_UUID" && isObj(err.details) ? err.details.methodUuid : null;
+  return typeof id === "string" ? id : null;
+}
+
+/** `read(uuid)`; for a method's automation-API uuid, warn and read the method itself (`ad show`). */
+export async function followApiUuid(uuid: string, warn: (m: string) => void, read: (uuid: string) => Promise<HydratedMethod>): Promise<HydratedMethod> {
+  try {
+    return await read(uuid);
+  } catch (err) {
+    const method = methodOfApiUuid(err);
+    if (!method) throw err;
+    warn(`${(err as Error).message} Showing that method.`);
+    return read(method);
   }
 }
 

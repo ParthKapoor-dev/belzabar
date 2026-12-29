@@ -66,7 +66,7 @@ Everything the `wi-impl ad` commands share. Other workspaces import it as
   (method summary/description, step and field descriptions) and every internal id, uuid or
   link (a callee's API output uuids, a method output's step link) are left out; a V1 callee's
   `automationApiUuid` is the one id kept. Cross-env noise is normalised: numeric
-  `…Id`s, default `encodedBase64` / `runAsync` / `required` false, db
+  `…Id`s, default `encodedBase64` / `runAsync` / `required` / `thisExactly` false, db
   `account` ids (hashed by name), whitespace in service and category names, a method output
   `fieldCode` equal to its key. `tests/fixtures/cross-env` holds real dev/qa pairs.
 - **`trace`** switches the global active env while it runs (restored afterwards), so calls must

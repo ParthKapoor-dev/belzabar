@@ -200,6 +200,22 @@ export function canonicalIdentity(step: ParsedStep, categoryOf?: CategoryResolve
   return identityForStep(step);
 }
 
+/** True for a method a service implements itself: it has a contract but no steps, and no source anywhere. */
+export function isBuiltIn(method: HydratedMethod): boolean {
+  if (method.parsedSteps.length > 0) return false;
+  const raw = isObj(method.raw) ? method.raw : {};
+  const service = isObj(raw.metadata) && isObj(raw.metadata.service) ? raw.metadata.service : {};
+  return method.state === "PUBLISHED" || service.systemService === true || raw.sourceRefType === "AD_CORE";
+}
+
+/** What every `ad show` view says about a method without steps; undefined when it has some. */
+export function steplessNote(method: HydratedMethod): string | undefined {
+  if (method.parsedSteps.length > 0) return undefined;
+  return isBuiltIn(method)
+    ? "No steps: a built-in service method (no source to show); its contract is its inputs and outputs."
+    : "No steps yet: this draft does nothing.";
+}
+
 interface CompactOptions {
   /** Max chars for an abbreviated body (SQL/code/SpEL) on the step line. 0 = no limit. */
   bodyChars?: number;
@@ -252,6 +268,8 @@ export interface CompactMethodView {
   vars?: string;
   /** Default values of inputs / variables, whole (a variable may hold SQL text). */
   defaults?: { inputs?: Record<string, string>; variables?: Record<string, string> };
+  /** Why there are no steps ({@link steplessNote}). */
+  note?: string;
   steps: string[];
   /** Service-call steps' callees, canonical names (step lines use the same). */
   callees?: CompactCallee[];
@@ -414,6 +432,7 @@ export function renderCompact(view: CompactMethodView): string {
   if (view.vars) lines.push(`vars: ${view.vars}`);
   for (const [k, v] of Object.entries(view.defaults?.inputs ?? {})) lines.push(`default in ${k} = ${v}`);
   for (const [k, v] of Object.entries(view.defaults?.variables ?? {})) lines.push(`default var ${k} = ${v}`);
+  if (view.note) lines.push(view.note);
   lines.push(...view.steps);
   for (const b of view.blocks ?? []) {
     lines.push("", `--- step ${b.step} ${b.kind}${b.language ? ` (${b.language.toLowerCase()})` : ""} ---`, b.text.trimEnd());
@@ -428,7 +447,7 @@ const cell = (s: string | undefined | null): string => (s ? oneLine(s).replace(/
 
 function approach(method: HydratedMethod): string {
   const n = method.parsedSteps.length;
-  if (n === 0) return "no steps yet";
+  if (n === 0) return isBuiltIn(method) ? "built-in service method: no steps and no source to show, only the contract below" : "no steps yet";
   const code = method.parsedSteps.filter((s) => s.kind === "CUSTOM_CODE").length;
   if (code === 0) return `existing-service composition (${n} step${n === 1 ? "" : "s"})`;
   if (code === n) return `custom code (${n} step${n === 1 ? "" : "s"})`;
