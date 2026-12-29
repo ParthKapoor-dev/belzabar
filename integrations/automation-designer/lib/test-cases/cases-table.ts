@@ -4,10 +4,10 @@
 // fails with an auth / network / gateway error (a parallel session refreshing the login) is
 // retried once and, if it fails again, counted as a tool error, not a method failure.
 import { readFile } from "fs/promises";
-import { CliError } from "@belzabar/core";
+import { CliError, levenshtein } from "@belzabar/core";
 import { resolveInputValues } from "../input-collector";
 import { compareRuns, type CompareOptions, type RunComparison } from "../compare-run";
-import { runInlineTest, type FailedStep, type RunTiming, type ServiceTraceRow, type TestRun } from "../test-run";
+import { runInlineTest, type ExitedAt, type FailedStep, type LiteralInput, type RunTiming, type ServiceTraceRow, type TestRun } from "../test-run";
 import type { HydratedMethod } from "../types/common";
 import { evaluateExpectations, parseExpectation, type Expectation, type ExpectationResult } from "./expect";
 
@@ -26,7 +26,13 @@ export interface CaseResult {
   statusCode: number | null;
   outputs: Record<string, unknown>;
   failedStep: FailedStep | null;
+  /** Steps that ran with an input sent as its literal text: a `#{…}` in it could not be evaluated. */
+  literalInputs?: LiteralInput[];
+  /** The conditional exit that ended the run; absent when none did. */
+  exitedAt?: ExitedAt;
   expectations: ExpectationResult[];
+  /** The case checks nothing (no expectation): its pass only says the run succeeded. Not set with --compare-published. */
+  noChecks?: true;
   /** The run itself threw (compile error, HTTP failure): no outputs. `tool`: an auth / network / gateway error, not the method. */
   error?: { code: string; message: string; tool?: true };
   /** A tool error made the first attempt fail; this is the second. */
@@ -59,6 +65,8 @@ export interface CasesSummary {
   failed: number;
   /** Cases that ended in an auth / network / gateway error after a retry: the tool, not the method. */
   toolErrors: number;
+  /** Cases that check nothing: they pass when the run succeeds. Present only when there are some. */
+  noChecks?: number;
   /** `--compare-published`: cases whose draft and published runs are identical / differ. */
   identical?: number;
   different?: number;
@@ -69,6 +77,27 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 
 function invalid(path: string, message: string, extra: Obj = {}): CliError {
   return new CliError(`Cases file ${path}: ${message}`, { code: "INVALID_CASES", details: { path, ...extra } });
+}
+
+const CASE_KEYS = ["name", "inputs", "expect"];
+/** Keys of the `--case` file format, whose assertions a table row cannot hold. */
+const CASE_FILE_KEYS = ["assertions", "inputExtras", "description"];
+
+/** Refuse a key the table does not read: ignored, a misspelt `expect` made the case pass unchecked. */
+function checkCaseKeys(e: Obj, path: string, n: number): void {
+  const unknown = Object.keys(e).filter((k) => !CASE_KEYS.includes(k));
+  if (unknown.length === 0) return;
+  const hints = unknown.map((k) => {
+    if (CASE_FILE_KEYS.includes(k)) {
+      return k === "assertions"
+        ? "'assertions' belongs to the test-case file format: run that file with --case, or write the checks here as \"expect\": [\"out=value\", …]"
+        : `'${k}' belongs to the test-case file format (--case)`;
+    }
+    const low = k.toLowerCase();
+    const near = CASE_KEYS.find((c) => low.startsWith(c.slice(0, 5)) || levenshtein(low, c) <= 2) ?? (/^(assert|check)/.test(low) ? "expect" : undefined);
+    return near ? `'${k}': did you mean '${near}'?` : `'${k}'`;
+  });
+  throw invalid(path, `case ${n} has unknown key(s) ${hints.join("; ")}. A case holds ${CASE_KEYS.join(", ")}.`, { case: n, unknownKeys: unknown });
 }
 
 /**
@@ -98,9 +127,13 @@ function parseCases(text: string, path: string): CaseRow[] {
   if (entries.length === 0) throw invalid(path, "holds no cases.");
   return entries.map((e, i) => {
     if (!isObj(e)) throw invalid(path, `case ${i + 1} must be an object {name?, inputs?, expect?}.`, { case: i + 1 });
+    checkCaseKeys(e, path, i + 1);
     const inputs = e.inputs ?? {};
     if (!isObj(inputs)) throw invalid(path, `case ${i + 1}: inputs must be an object {code: value}.`, { case: i + 1 });
     const expect = e.expect ?? [];
+    if (isObj(expect)) {
+      throw invalid(path, `case ${i + 1}: an expected refusal ({status, message}) goes in a test-case file run with --case; here expect is an array of --expect strings ("out=value").`, { case: i + 1 });
+    }
     if (!Array.isArray(expect) || !expect.every((x) => typeof x === "string")) {
       throw invalid(path, `case ${i + 1}: expect must be an array of --expect strings ("out=value").`, { case: i + 1 });
     }
@@ -129,7 +162,7 @@ export function resolveCaseInputs(method: HydratedMethod, cases: CaseRow[], pair
 /** Errors of the tool, not the method: a login refreshed by a parallel session, the network, a gateway. */
 const TOOL_ERROR_CODES = new Set(["AUTH_EXPIRED", "AUTH_FAILED", "AUTH_NO_TOKEN", "HTTP_NETWORK_ERROR", "HTTP_TIMEOUT", "ENV_UNAVAILABLE"]);
 
-function isToolError(err: unknown): boolean {
+export function isToolError(err: unknown): boolean {
   if (!(err instanceof CliError)) return false;
   if (TOOL_ERROR_CODES.has(err.code)) return true;
   const status = (err.details as { status?: unknown } | undefined)?.status;
@@ -174,7 +207,7 @@ export async function runCases(method: HydratedMethod, cases: CaseRow[], opts: C
     let row: CaseResult;
     if ("run" in got) {
       const run = got.run;
-      const expectations = evaluateExpectations(run.outputs, list);
+      const expectations = evaluateExpectations(run.outputs, list, run.outputTypes);
       row = {
         name: c.name,
         pass: run.success && expectations.every((r) => r.pass),
@@ -184,6 +217,8 @@ export async function runCases(method: HydratedMethod, cases: CaseRow[], opts: C
         failedStep: run.failedStep,
         expectations,
       };
+      if (run.exitedAt) row.exitedAt = run.exitedAt;
+      if (run.literalInputs.length > 0) row.literalInputs = run.literalInputs;
       if (opts.trace) {
         row.trace = run.trace;
         row.timing = run.timing;
@@ -191,6 +226,7 @@ export async function runCases(method: HydratedMethod, cases: CaseRow[], opts: C
     } else {
       row = { name: c.name, pass: false, status: "ERROR", statusCode: null, outputs: {}, failedStep: null, expectations: [], error: got.error };
     }
+    if (list.length === 0 && !opts.published) row.noChecks = true;
     if (got.retried) row.retried = true;
     if (opts.published) row.compare = await compareCase(got, opts.published, c.inputs, opts);
     results.push(row);
@@ -203,6 +239,8 @@ export async function runCases(method: HydratedMethod, cases: CaseRow[], opts: C
     failed: results.length - passed,
     toolErrors: results.filter((r) => r.error?.tool).length,
   };
+  const noChecks = results.filter((r) => r.noChecks).length;
+  if (noChecks > 0) summary.noChecks = noChecks;
   if (opts.published) {
     summary.identical = results.filter((r) => r.compare?.identical).length;
     summary.different = results.length - summary.identical;

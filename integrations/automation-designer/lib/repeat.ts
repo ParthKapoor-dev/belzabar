@@ -9,6 +9,23 @@ export interface RepeatStats {
   values: number[];
 }
 
+/** A run of `--repeat` that failed or missed an expectation. */
+export interface RepeatFailure {
+  /** 1-based run number. */
+  run: number;
+  code: string;
+  message: string;
+  /** `ad test`: the run's status (ERROR: it threw, so it has no outputs), HTTP status and outputs. */
+  status?: "SUCCESS" | "FAILED" | "ERROR";
+  statusCode?: number | null;
+  failedStep?: unknown;
+  outputs?: Record<string, unknown>;
+  /** `ad run`: the failure's details (its status and body). */
+  details?: unknown;
+  /** The expectations it missed. */
+  failed?: unknown[];
+}
+
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
 export function repeatStats(values: number[]): RepeatStats {

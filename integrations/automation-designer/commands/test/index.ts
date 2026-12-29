@@ -9,7 +9,9 @@ import { compareRuns, parseIgnorePath, type CompareOptions, type RunComparison }
 import {
   counterpart,
   runInlineTest,
+  type ExitedAt,
   type FailedStep,
+  type LiteralInput,
   type ServiceResult,
   type RunTiming,
   type ServiceTraceRow,
@@ -24,8 +26,8 @@ import {
   type ExpectationResult,
 } from "../../lib/test-cases/expect";
 import { parseCaseInput, runnableInputs } from "../../lib/test-cases/case-file";
-import { checkExpectedFailure, runOutcome, type ExpectedFailure, type ExpectedFailureResult } from "../../lib/test-cases/expected-failure";
-import { caseFailure, readCases, resolveCaseInputs, runCases, type CaseResult, type CasesSummary } from "../../lib/test-cases/cases-table";
+import { checkExpectedFailure, errorOutcome, runOutcome, type ExpectedFailure, type ExpectedFailureResult } from "../../lib/test-cases/expected-failure";
+import { caseFailure, isToolError, readCases, resolveCaseInputs, runCases, type CaseResult, type CasesSummary } from "../../lib/test-cases/cases-table";
 import {
   asyncSteps,
   calleeDrafts,
@@ -36,7 +38,7 @@ import {
   writingSteps,
   type RanVersion,
 } from "../../lib/run-context";
-import { repeatStats, type RepeatStats } from "../../lib/repeat";
+import { repeatStats, type RepeatFailure, type RepeatStats } from "../../lib/repeat";
 import type { HydratedMethod } from "../../lib/types/common";
 
 export { matchStep } from "../../lib/test-run";
@@ -120,8 +122,12 @@ interface TestMethodData {
   /** --case with `expect`: the expected refusal, scored against the run (A15). */
   expectedFailure?: ExpectedFailureResult;
   compare?: CompareBlock;
-  /** --repeat N: every run's times (the rest of data is the first run's). */
-  repeat?: { runs: number; serverMs: RepeatStats | null; wallMs: RepeatStats };
+  /** Steps that ran with an input sent as its literal text: a `#{…}` in it could not be evaluated. */
+  literalInputs?: LiteralInput[];
+  /** The conditional exit (`exitIf`) that ended the run, with its configured code (the run still answers 200); absent when none did. */
+  exitedAt?: ExitedAt;
+  /** --repeat N: every run's times and checks (the rest of data is the first run's). failures: the runs that did not pass. */
+  repeat?: { runs: number; completed: number; passed: number; failed: number; failures: RepeatFailure[]; serverMs: RepeatStats | null; wallMs: RepeatStats };
   raw?: {
     executionResult: unknown;
     publishedExecutionResult?: unknown;
@@ -189,6 +195,59 @@ function requireInputs(method: HydratedMethod, values: Record<string, unknown>, 
   if (missing.length > 0) {
     throw new CliError(`${source} is missing required input(s): ${missing.join(", ")}.`, { code: "MISSING_INPUT" });
   }
+}
+
+/** A run the route itself refused (HTTP 400 for a missing mandatory input) as a run that failed, for a case expecting that. */
+function refusedRun(err: unknown): TestRun {
+  const { status, message } = errorOutcome(err);
+  return {
+    success: false,
+    status: "FAILED",
+    statusCode: status,
+    output: null,
+    parsedOutput: null,
+    outputs: {},
+    outputTypes: {},
+    failedStep: null,
+    failure: message ? { summary: message, detail: message, type: "UNKNOWN" } : null,
+    literalInputs: [],
+    exitedAt: null,
+    trace: [],
+    serviceResults: [],
+    timing: { executionMs: null, totalMs: null },
+    executionResult: {},
+  };
+}
+
+/** The warning for steps that ran with an input's `#{…}` left in as text. */
+function literalInputsWarning(steps: Array<LiteralInput & { case?: string }>): string {
+  const cut = (t: string) => (t.length > 160 ? `${t.slice(0, 160)}…` : t).replace(/\s+/g, " ");
+  const list = steps.map((s) => `${s.case ? `${s.case}, ` : ""}step ${s.step} (${s.description})${s.inputs.length ? `: ${s.inputs.map(cut).join(" | ")}` : ""}`).join("; ");
+  return `An input's #{…} could not be evaluated, so the platform passed the input as written (every #{…} in it stays text): ${list}.`;
+}
+
+/** Why a run does not pass its checks, or null when it does. */
+function runProblem(run: TestRun, expectations: Expectation[], expect: ExpectedFailure | undefined): { code: string; message: string; failed?: ExpectationResult[] } | null {
+  const refusal = expect ? checkExpectedFailure(expect, runOutcome(run)) : undefined;
+  if (refusal && !refusal.pass) return { code: "AD_TEST_EXPECTATION_FAILED", message: `The case expects a refusal: ${refusal.reason}.` };
+  const results = evaluateExpectations(run.outputs, expectations, run.outputTypes);
+  const failed = results.filter((r) => !r.pass);
+  if (failed.length > 0) {
+    return {
+      code: "AD_TEST_EXPECTATION_FAILED",
+      message: `${failed.length} of ${results.length} expectation(s) failed: ${failed.map((r) => `${r.expectation} (${r.reason})`).join("; ")}`,
+      failed,
+    };
+  }
+  // a failed execution is a failed command (like `ad run` / `run-suites`), not ok:true;
+  // a refusal the case expects is its pass, not a failed execution
+  if (run.success || refusal) return null;
+  const http = run.statusCode != null ? ` (HTTP ${run.statusCode})` : "";
+  const where = run.failedStep
+    ? ` at step ${run.failedStep.index}${http}: ${run.failedStep.parsedError.summary}`
+    : `${http}${run.failure ? `: ${run.failure.summary}` : ""}`;
+  const hint = run.failedStep?.hint ? ` ${run.failedStep.hint}` : "";
+  return { code: "AD_TEST_FAILED", message: `The method execution FAILED${where}.${hint}` };
 }
 
 /** Say what runs before it runs: the drafts it does not run, its async steps (context warnings). */
@@ -274,6 +333,11 @@ async function runCaseTable(a: TestMethodArgs, given: HydratedMethod, uuid: stri
     onCase: (i, total, row, ms) => printErr(progressLine(i, total, row, ms)),
   });
   const data: TestCasesData = { uuid: method.uuid, ranVersion: ranVersionOf(method), ...(pair ? { publishedUuid: pair.publishedUuid } : {}), cases: results, summary };
+  const literal = results.flatMap((r) => (r.literalInputs ?? []).map((l) => ({ ...l, case: r.name })));
+  if (literal.length > 0) context.warn(literalInputsWarning(literal));
+  if (summary.noChecks) {
+    context.warn(`${summary.noChecks} of ${summary.total} case(s) check nothing (no "expect", no --expect): ${results.filter((r) => r.noChecks).map((r) => r.name).join(", ")}. They pass whenever the run succeeds.`);
+  }
   if (summary.failed > 0) {
     const failed = results.filter((r) => !r.pass).map((r) => r.name);
     const tool = summary.toolErrors ? `; ${summary.toolErrors} of them are tool errors (auth / network, retried once), not the method` : "";
@@ -329,10 +393,14 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
     if (a.caseFile) {
       const c = await loadCase(a.caseFile, context.warn);
       values = a.inputPairs.length > 0 ? { ...c.values, ...(await InputCollector.collect(draft.inputs.map((i) => ({ ...i, required: false })), undefined, a.inputPairs)) } : c.values;
-      requireInputs(draft, values, a.caseFile);
+      // a case may expect the route's own refusal of a missing input
+      if (!c.expect) requireInputs(draft, values, a.caseFile);
       expectations = [...c.expectations, ...expectations];
       unevaluated = c.unevaluated;
       expectFailure = c.expect;
+      if (expectations.length === 0 && unevaluated.length === 0 && !expectFailure) {
+        context.warn(`${a.caseFile} checks nothing (no assertions, no "expect", no --expect): it passes whenever the run succeeds.`);
+      }
     } else {
       values = await InputCollector.collect(draft.inputs, a.inputsFile, a.inputPairs);
     }
@@ -371,16 +439,44 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
     }
 
     const started = Date.now();
-    const run = await runInlineTest(draft, values);
+    const execute = async (): Promise<TestRun> => {
+      try {
+        return await runInlineTest(draft, values);
+      } catch (err) {
+        if (!expectFailure || !(err instanceof CliError) || err.code !== "TEST_EXECUTION_FAILED" || isToolError(err)) throw err;
+        return refusedRun(err);
+      }
+    };
+    const run = await execute();
     const wall = [Date.now() - started];
     const server = [run.timing.totalMs];
+    // every run is checked: a later run that fails fails the command
+    const failures: RepeatFailure[] = [];
+    const check = (r: TestRun, n: number) => {
+      const problem = runProblem(r, expectations, expectFailure);
+      if (problem) failures.push({ run: n, ...problem, status: r.status, statusCode: r.statusCode, failedStep: r.failedStep, outputs: r.outputs });
+      return problem;
+    };
+    const firstProblem = check(run, 1);
     for (let i = 1; i < a.repeat; i++) {
       const t0 = Date.now();
-      const again = await runInlineTest(draft, values);
-      wall.push(Date.now() - t0);
-      server.push(again.timing.totalMs);
-      printErr(`run ${i + 1}/${a.repeat}: ${again.status}, server ${again.timing.totalMs != null ? `${Math.round(again.timing.totalMs)}ms` : "-"}, wall ${wall[i]}ms`);
+      try {
+        const again = await execute();
+        wall.push(Date.now() - t0);
+        server.push(again.timing.totalMs);
+        const problem = check(again, i + 1);
+        printErr(`run ${i + 1}/${a.repeat}: ${again.status}${problem ? ` (${problem.message})` : ""}, server ${again.timing.totalMs != null ? `${Math.round(again.timing.totalMs)}ms` : "-"}, wall ${wall[i]}ms`);
+      } catch (err) {
+        // the runs so far are kept; after a login / network / gateway error the rest are not started
+        const e = err instanceof CliError ? err : new CliError((err as Error).message, { code: "UNHANDLED_EXCEPTION" });
+        failures.push({ run: i + 1, code: e.code, message: e.message, status: "ERROR" });
+        printErr(`run ${i + 1}/${a.repeat}: ERROR (${e.message})`);
+        if (isToolError(err)) break;
+        wall.push(Date.now() - t0);
+        server.push(null);
+      }
     }
+    if (run.literalInputs.length > 0) context.warn(literalInputsWarning(run.literalInputs));
     const data: TestMethodData = {
       uuid,
       ranVersion: ranVersionOf(draft),
@@ -396,10 +492,14 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
       serviceResults: run.serviceResults,
       timing: run.timing,
     };
-    if (expectations.length > 0 || unevaluated.length > 0) data.expectations = block(evaluateExpectations(run.outputs, expectations), unevaluated);
+    if (run.exitedAt) data.exitedAt = run.exitedAt;
+    if (run.literalInputs.length > 0) data.literalInputs = run.literalInputs;
+    if (expectations.length > 0 || unevaluated.length > 0) data.expectations = block(evaluateExpectations(run.outputs, expectations, run.outputTypes), unevaluated);
     if (a.repeat > 1) {
       const known = server.filter((x): x is number => x != null);
-      data.repeat = { runs: a.repeat, serverMs: known.length ? repeatStats(known) : null, wallMs: repeatStats(wall) };
+      const completed = wall.length;
+      const threw = failures.filter((f) => f.run > completed).length;
+      data.repeat = { runs: a.repeat, completed, passed: completed + threw - failures.length, failed: failures.length, failures, serverMs: known.length ? repeatStats(known) : null, wallMs: repeatStats(wall) };
     }
 
     if (published && pair) {
@@ -414,32 +514,25 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
         draft: { status: run.status, statusCode: run.statusCode, timing: run.timing },
         published: { status: pub.status, statusCode: pub.statusCode, outputs: pub.outputs, failedStep: pub.failedStep, trace: pub.trace, timing: pub.timing },
       };
-      if (expectations.length > 0) data.compare.published.expectations = block(evaluateExpectations(pub.outputs, expectations));
+      if (expectations.length > 0) data.compare.published.expectations = block(evaluateExpectations(pub.outputs, expectations, pub.outputTypes));
       if (a.raw) data.raw = { executionResult: run.executionResult, publishedExecutionResult: pub.executionResult };
     } else if (a.raw) {
       data.raw = { executionResult: run.executionResult };
     }
 
     if (expectFailure) data.expectedFailure = checkExpectedFailure(expectFailure, runOutcome(run));
-    if (data.expectedFailure && !data.expectedFailure.pass) {
-      return failWithData("AD_TEST_EXPECTATION_FAILED", `The case expects a refusal: ${data.expectedFailure.reason}.`, data, { details: { expectedFailure: data.expectedFailure } });
+    if (a.repeat > 1 && failures.length > 0) {
+      const { completed } = data.repeat!;
+      const notRun = failures.at(-1)!.run > completed ? a.repeat - failures.at(-1)!.run : 0;
+      const stopped = notRun > 0 ? `; stopped there, ${notRun} not run` : "";
+      const code = failures.find((f) => f.code !== "AD_TEST_EXPECTATION_FAILED")?.code ?? "AD_TEST_EXPECTATION_FAILED";
+      return failWithData(code, `${failures.length} of ${a.repeat} runs did not pass: ${failures.map((f) => `run ${f.run}: ${f.message}`).join(" | ")}${stopped}`, data, {
+        details: { runs: failures.map(({ run: n, code: c, message }) => ({ run: n, code: c, message })) },
+      });
     }
-    if (data.expectations && data.expectations.failed > 0) {
-      const failed = data.expectations.results.filter((r) => !r.pass);
-      return failWithData(
-        "AD_TEST_EXPECTATION_FAILED",
-        `${failed.length} of ${data.expectations.total} expectation(s) failed: ${failed.map((r) => `${r.expectation} (${r.reason})`).join("; ")}`,
-        data,
-        { details: { failed } },
-      );
-    }
-    // a failed execution is a failed command (like `ad run` / `run-suites`), not ok:true.
-    // a refusal the case expects is its pass, not a failed execution
-    if (!run.success && !data.expectedFailure?.pass) {
-      const http = run.statusCode != null ? ` (HTTP ${run.statusCode})` : "";
-      const where = run.failedStep ? ` at step ${run.failedStep.index}${http}: ${run.failedStep.parsedError.summary}` : http;
-      const hint = run.failedStep?.hint ? ` ${run.failedStep.hint}` : "";
-      return failWithData("AD_TEST_FAILED", `The method execution FAILED${where}.${hint}`, data);
+    if (firstProblem) {
+      const details = data.expectedFailure && !data.expectedFailure.pass ? { expectedFailure: data.expectedFailure } : firstProblem.failed ? { failed: firstProblem.failed } : undefined;
+      return failWithData(firstProblem.code, firstProblem.message, data, details ? { details } : undefined);
     }
     // a case whose assertions were not all evaluated is not a pass
     if (data.expectations?.unevaluated?.length) {
@@ -463,7 +556,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
         ["Case", "Result", "Status", "Failure", ...(comparing ? ["Published"] : [])],
         raw.cases.map((c) => [
           c.name,
-          c.pass ? "PASS" : c.error?.tool ? "TOOL ERROR" : "FAIL",
+          c.pass ? (c.noChecks ? "PASS (no checks)" : "PASS") : c.error?.tool ? "TOOL ERROR" : "FAIL",
           c.status,
           c.pass ? "" : caseFailure(c),
           ...(comparing ? [c.compare?.identical ? "identical" : `differs: ${c.compare?.mismatches.join(", ") ?? "?"}`] : []),
@@ -472,7 +565,8 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
       const s = raw.summary;
       if (comparing) ui.text(`Draft vs published: ${s.identical ?? 0} identical, ${s.different ?? 0} different.`);
       // a failure's summary is the error message the runner prints
-      if (s.failed === 0) ui.success(`${s.passed}/${s.total} case(s) passed.`);
+      const unchecked = s.noChecks ? ` (${s.noChecks} of them check nothing)` : "";
+      if (s.failed === 0) ui.success(`${s.passed}/${s.total} case(s) passed${unchecked}.`);
       return;
     }
     const data = raw;
@@ -480,6 +574,10 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
     ui.text(`Ran: ${data.ranVersion.label} (${data.ranVersion.uuid})`);
     if (data.success) {
       ui.success("Method executed successfully.");
+      if (data.exitedAt) {
+        const x = data.exitedAt;
+        ui.info(`Exited early at step ${x.step} (${x.description}): its exit condition was true${x.code != null ? `, exit code ${x.code}` : ""}. The steps after it did not run.`);
+      }
     } else {
       ui.warn("Method execution failed.");
       if (data.failedStep) {
@@ -549,6 +647,8 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
       const r = data.repeat;
       const line = (x: RepeatStats | null) => (x ? `min ${Math.round(x.min)}ms, median ${Math.round(x.median)}ms, max ${Math.round(x.max)}ms` : "-");
       ui.section(`Repeat (${r.runs} runs)`);
+      if (r.failed === 0) ui.success(`${r.passed}/${r.runs} runs passed.`);
+      else for (const f of r.failures) ui.error(`Run ${f.run}: ${f.message}`);
       ui.text(`Server time: ${line(r.serverMs)}`);
       ui.text(`Wall time:   ${line(r.wallMs)}`);
     }

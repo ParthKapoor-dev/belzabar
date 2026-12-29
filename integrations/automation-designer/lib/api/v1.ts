@@ -5,7 +5,8 @@
 // a V1 body parsed without it misclassifies SQL / echo steps. Prefer
 // lib/api/index.ts:adApi; a few callers need the raw wire directly.
 
-import { apiError, apiFetch, badJsonError, CliError, Config, ensureApiOk, expectFound, httpError, readJsonOrNull, redactSecrets, redactString } from "@belzabar/core";
+import { apiError, apiFetch, badJsonError, CliError, Config, ensureApiOk, expectFound, httpError, isObj, readJsonOrNull, redactSecrets, redactString } from "@belzabar/core";
+import { exactNumbers } from "../decimal";
 import type { V1AutomationDefinition, V1RawMethodResponse } from "../types/v1-wire";
 import { adChainPath, fetchRawChain } from "@belzabar/core/platform";
 
@@ -23,6 +24,15 @@ const adErrorCode = (status: number) => (status === 409 ? "AD_VERSION_CONFLICT" 
 
 function checkResponse(response: Response, path: string): Promise<void> {
   return ensureApiOk(response, { path, code: adErrorCode });
+}
+
+/** The message for a refused test-case write: the status, then the server's own reason. */
+function testCaseError(path: string) {
+  return (res: Response, body: unknown): string => {
+    const reason = isObj(body) ? body.errorMessage ?? body.message ?? body.error ?? body.detail : body;
+    const text = typeof reason === "string" ? reason.trim() : reason ? JSON.stringify(reason) : "";
+    return `${res.status}${res.statusText ? ` ${res.statusText}` : ""} on ${path}${text ? `: ${text.slice(0, 500)}` : ""}`;
+  };
 }
 
 /**
@@ -169,7 +179,8 @@ export async function createTestCase(chainUuid: string, body: unknown): Promise<
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return readJson(response, path);
+  await ensureApiOk(response, { path, code: adErrorCode, message: testCaseError(path) });
+  return readJsonOrNull(response, { path });
 }
 
 export async function updateTestCase(
@@ -184,7 +195,8 @@ export async function updateTestCase(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return readJson(response, path);
+  await ensureApiOk(response, { path, code: adErrorCode, message: testCaseError(path) });
+  return readJsonOrNull(response, { path });
 }
 
 export async function deleteTestCase(testCaseId: string): Promise<void> {
@@ -249,13 +261,14 @@ export async function testMethodMultipart(formData: FormData): Promise<Response>
 /**
  * Debug-mode test responses echo the request headers, including
  * `Authorization: Bearer <jwt>` and `Expertly-Auth-Token` (ad-validation §1.7).
- * Re-wrap the response with those scrubbed so no caller can print or cache them.
+ * Re-wrap the response with those scrubbed so no caller can print or cache them. A number
+ * JavaScript cannot hold exactly becomes its text, so an output keeps every digit.
  */
 async function redactTestResponse(response: Response): Promise<Response> {
   const text = await response.text();
   let body: string;
   try {
-    body = JSON.stringify(redactSecrets(JSON.parse(text), { keys: "headers" }));
+    body = JSON.stringify(redactSecrets(JSON.parse(text, exactNumbers), { keys: "headers" }));
   } catch {
     body = redactString(text);
   }

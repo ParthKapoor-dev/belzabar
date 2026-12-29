@@ -248,6 +248,7 @@ function tidyInputExtras(file: CaseFile): string[] {
  */
 export function parseCaseInput(json: unknown, source: string, warn?: (message: string) => void): CaseFile {
   const bad = (why: string) => new CliError(`${source}: ${why}`, { code: "AD_TESTCASE_INVALID" });
+  if (Array.isArray(json)) throw bad("a test case must be a JSON object, and this file holds a list: create several with `wi-impl ad test-case bulk <uuid> --file <file>`");
   if (!isObj(json)) throw bad("a test case must be a JSON object");
   if (typeof json.name !== "string" || !json.name.trim()) throw bad("missing \"name\"");
   if (json.active === false) {

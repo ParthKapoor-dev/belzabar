@@ -30,9 +30,12 @@ Flags:
                       says so. FILE_NOT_FOUND when the file cannot be read.
   --raw               Include raw payload in output.
   --repeat <N>        Run N times (1-100) and report data.repeat {runs,
-                      serverMs, wallMs}, each {min, median, max, values[]}
+                      completed, failed, failures[{run, code, message}],
+                      serverMs, wallMs}, the times each {min, median, max, values[]}
                       (serverMs from executionStatus.totalExecutionTime); the
-                      response is the first run's. N real executions:
+                      response is the first run's. A later run that fails exits 1
+                      with every other run's times kept (after a login or
+                      network error the rest are not run). N real executions:
                       confirms (--yes with --llm). Not with --stream.
   --yes, -y           Confirm the --repeat runs.
   --stream            Opt into a streaming method: sends
@@ -60,6 +63,9 @@ Notes:
     inside it decoded into objects. A body over 16 KB is written whole
     (redacted) to ~/.wi-impl/logs/errors/ and bodyFile names the file
     (body is then a summary).
+  - A step's `exitIf` (conditional exit) ends the method with HTTP 200 and
+    executionStatus.failed false, whatever its code, and nothing in the answer
+    says it fired: `ad test` with the same inputs names the step (exitedAt).
   - Without --stream the call times out after 10 minutes; with --stream it
     stays open for as long as the method runs and keeps writing, and fails
     with HTTP_TIMEOUT after 10 minutes without a line (it may still finish).

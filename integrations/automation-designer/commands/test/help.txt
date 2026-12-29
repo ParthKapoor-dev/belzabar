@@ -48,13 +48,19 @@ Flags:
                         Inputs stored as `{}` ("no value") run as null, as in the AD
                         screen. A case with "expect": {status?, message?} expects a
                         refusal: the run passes when it fails with that HTTP status
-                        and a message containing that text (data.expectedFailure);
+                        and a message containing that text (data.expectedFailure).
+                        Only the message counts: what the code threw, the exit
+                        message, the database's error, or the route's own answer
+                        to a missing required input; not the step's source;
                         a success or another refusal is AD_TEST_EXPECTATION_FAILED.
                         Cannot be combined with --inputs.
   --cases <FILE>        Run the method once per case in FILE: a JSON array, or JSONL
                         (one object per line), of {name?, inputs?, expect?[]} where
                         expect uses the --expect syntax. --input and --expect apply
-                        to every case. Every case is a REAL execution (N cases, N
+                        to every case. Any other key is INVALID_CASES (a case file
+                        with "assertions" or a refusal runs with --case). A case
+                        with nothing to check passes when the run succeeds: noChecks
+                        on its row and in summary, and a warning. Every case is a REAL execution (N cases, N
                         sets of side effects), so it confirms first, showing the
                         case count (--yes, required with --llm). Every row's inputs
                         are checked before anything runs. A progress line per case
@@ -73,7 +79,9 @@ Flags:
   --expect <OUT=VALUE>  Check a method output after the run (repeatable). Operators:
                         = != ~= (contains) !~= (does not contain) > < >= <=;
                         `out=[…]` / `out={…}` compare JSON; `out.a[0]=x` looks inside JSON,
-                        `out.size()=3` checks a list's (text's) size. ~= on a list
+                        `out.size()=3` checks a list's (text's) size (an empty list
+                        has size 0 when the output is declared ARRAY, OBJECT or
+                        JSON). Numbers compare by all their digits. ~= on a list
                         matches text inside any item. An empty or null output has
                         no value on the wire: it is reported as null and equals
                         `out=`, `out=null`, `out=[]` and `out={}`.
@@ -103,10 +111,13 @@ Flags:
                         depth, every output): e.g. --ignore '*.updatedAt'.
   --ignore-order        With --compare-published: compare lists as sets (the same
                         items in another order are equal).
-  --repeat <N>          Run N times (1-100) and report data.repeat {runs, serverMs,
-                        wallMs}, each {min, median, max, values[]} (the server's
-                        total time and the wall time); the rest of data is the
-                        first run's. N real executions: confirms (--yes with
+  --repeat <N>          Run N times (1-100) and report data.repeat {runs, completed,
+                        passed, failed, failures[{run, code, message, status, …}],
+                        serverMs, wallMs}, the times each {min, median, max,
+                        values[]} (the server's total time and the wall time); the
+                        rest of data is the first run's. Every run is checked: one
+                        that fails or misses an expectation exits 1, naming the
+                        run. An auth / network / gateway error stops the rest. N real executions: confirms (--yes with
                         --llm). A progress line per run goes to stderr. Not with
                         --cases or --compare-published.
   --yes, -y             Confirm --compare-published's second (published) execution,
@@ -130,6 +141,15 @@ Notes:
     expectation failed. The message names the step, the HTTP status the
     run answered (statusCode: 403 for a refusal, as `ad run` would) and the
     step's own message.
+  - A step's `exitIf` (conditional exit) ends the run as a SUCCESS with HTTP
+    200, whatever its code: the platform does not answer that code. The
+    response says which condition was true, so data.exitedAt {step,
+    description, code (the configured one)} and a line of the human output
+    name the step; `ad run`'s answer does not show it.
+  - A `#{…}` in a step's input that cannot be evaluated is passed on as text
+    ("Mismatch in input and query") and the run fails: failedStep names the
+    step, data.literalInputs [{step, description, inputs[]}] and a warning the
+    inputs. An input value or stored text that merely holds "#{" is not flagged.
   - "Something went wrong. Failed to execute automation!" is the platform's
     error with no reason. It has been seen on this route (at a database
     step) while `ad run` worked, and passing again later; failedStep.hint
@@ -146,13 +166,13 @@ Notes:
     mismatches[] (status, statusCode, failedStep, outputs), differences[],
     outputsCompared, ignored?{paths, order}, draft{status, statusCode, timing},
     published{status, statusCode, outputs, failedStep, trace, timing,
-    expectations?}}, repeat?.
+    expectations?}}, literalInputs?, exitedAt?, repeat?.
   - With --cases, data is {uuid, ranVersion, publishedUuid?, cases[{name,
     pass, status (SUCCESS, FAILED or ERROR), statusCode, outputs, failedStep,
-    expectations[], error?{code, message, tool?}, retried?, trace?, timing?,
+    expectations[], error?{code, message, tool?}, retried?, noChecks?, literalInputs?, exitedAt?, trace?, timing?,
     compare?{identical, mismatches[], differences[], outputsCompared,
     published{status, statusCode, outputs, failedStep, trace?, timing?,
-    error?}}}], summary{total, passed, failed, toolErrors, identical?,
+    error?}}}], summary{total, passed, failed, toolErrors, noChecks?, identical?,
     different?}}. failed counts every case that did not pass, toolErrors
     included. A case whose run throws (compile error) is status ERROR; the
     other cases still run.

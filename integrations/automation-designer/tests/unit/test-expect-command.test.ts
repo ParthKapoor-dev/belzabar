@@ -281,7 +281,7 @@ describe("ad test --cases: a table of input cases", () => {
     const file = casesFile("cases.json", JSON.stringify([{ name: "a", inputs: { name: "World" } }]));
     const r = await runCommand(testCommand, [DRAFT, "--cases", file, "--yes"], { env: ENV });
     expect(r.envelope?.ok).toBe(true);
-    expect((r.envelope?.data as any).summary).toEqual({ total: 1, passed: 1, failed: 0, toolErrors: 0 });
+    expect((r.envelope?.data as any).summary).toEqual({ total: 1, passed: 1, failed: 0, toolErrors: 0, noChecks: 1 });
     ad.restore();
     wire({ failed: true });
     const f = await runCommand(testCommand, [DRAFT, "--cases", file, "--yes"], { env: ENV });
@@ -365,7 +365,7 @@ describe("ad test --cases: a table of input cases", () => {
     const d = r.envelope?.data as any;
     expect(d.cases[0]).toMatchObject({ pass: true, retried: true });
     expect(d.cases[1]).toMatchObject({ pass: false, status: "ERROR", retried: true, error: { code: "AUTH_NO_TOKEN", tool: true } });
-    expect(d.summary).toEqual({ total: 2, passed: 1, failed: 1, toolErrors: 1 });
+    expect(d.summary).toEqual({ total: 2, passed: 1, failed: 1, toolErrors: 1, noChecks: 2 });
     expect(r.envelope?.error?.message).toContain("1 of them are tool errors");
     expect(calls).toBe(4);
   });

@@ -9,7 +9,8 @@
 // The right-hand side is JSON when it parses (42, true, null, {"a":1}),
 // else a plain string; quote it ('42' or "42") to force a string. Equality is
 // forgiving about the wire: every test output arrives as text, so "42" equals
-// 42 and a JSON string equals the parsed value.
+// 42 and a JSON string equals the parsed value. Numbers compare by all their digits
+// (9007199254740993 is not 9007199254740992).
 //
 // Test-case assertions are stored as advance-mode SpEL, in the forms the
 // server evaluates (live 2026-10-21, the AD screen's own test route):
@@ -25,6 +26,7 @@
 // `lhs` is an output, optionally with a path (`out[0].col`) and `.size()`.
 
 import { CliError } from "@belzabar/core";
+import { compareDecimals, exactNumbers } from "../decimal";
 
 type ExpectOp = "eq" | "neq" | "contains" | "notContains" | "gt" | "lt" | "ge" | "le";
 
@@ -103,7 +105,7 @@ function parseLiteral(raw: string): { value: unknown; text: string; quoted: bool
   }
   if (t === "") return { value: "", text: "", quoted: false };
   try {
-    return { value: JSON.parse(t), text: t, quoted: false };
+    return { value: JSON.parse(t, exactNumbers), text: t, quoted: false };
   } catch {
     return { value: t, text: t, quoted: false };
   }
@@ -150,7 +152,7 @@ function tryJson(v: unknown): unknown {
   const t = v.trim();
   if (!t) return v;
   try {
-    return JSON.parse(t);
+    return JSON.parse(t, exactNumbers);
   } catch {
     return v;
   }
@@ -187,6 +189,11 @@ function looseEqual(actual: unknown, e: Pick<Expectation, "expected" | "text" | 
   }
   if (deepEqual(actual, e.expected)) return true;
   if (actual === undefined) return false;
+  // text against a number: every digit counts, not the rounded values
+  if (typeof actual === "string") {
+    const order = compareDecimals(actual, e.text);
+    if (order !== null) return order === 0;
+  }
   if (isScalar(actual) && actual !== null && String(actual) === e.text) return true;
   if (e.expected === null) return actual === null || (typeof actual === "string" && actual.trim() === "null");
   return typeof actual === "string" && deepEqual(tryJson(actual), e.expected);
@@ -213,17 +220,23 @@ function contains(actual: unknown, e: Expectation): boolean {
   return actual !== undefined && actual !== null && String(actual).includes(e.text);
 }
 
-/** Size of a list, text or object (JSON text is parsed first); undefined for anything else. */
+/** Size of a list, text or object (text holding a JSON list or object is parsed first); undefined for anything else. */
 function sizeOf(value: unknown): number | undefined {
   const v = tryJson(value);
   if (Array.isArray(v)) return v.length;
-  if (typeof v === "string") return v.length;
   if (v && typeof v === "object") return Object.keys(v).length;
-  return undefined;
+  // text that reads as a number, true or null is still text: "42" has 2 characters
+  return typeof value === "string" ? value.length : undefined;
 }
 
+/** Declared output types whose empty value the test route sends as no value. */
+const CONTAINER_TYPES = new Set(["ARRAY", "OBJECT", "JSON"]);
+
+/** Declared type of each method output, by code (`TestRun.outputTypes`). */
+type OutputTypes = Record<string, string>;
+
 /** Evaluate one expectation against a test run's method outputs (`{code: value}`). */
-export function evaluateExpectation(outputs: Record<string, unknown>, e: Expectation): ExpectationResult {
+export function evaluateExpectation(outputs: Record<string, unknown>, e: Expectation, types: OutputTypes = {}): ExpectationResult {
   const base = { expectation: e.source, output: e.output, op: e.op, expected: e.expected };
   if (!Object.prototype.hasOwnProperty.call(outputs, e.output)) {
     const known = Object.keys(outputs);
@@ -233,9 +246,13 @@ export function evaluateExpectation(outputs: Record<string, unknown>, e: Expecta
   if (!hit.found) {
     return { ...base, actual: undefined, pass: false, reason: `path ${pathText(e.path)} not found in '${e.output}'` };
   }
-  const actual = e.size ? sizeOf(hit.value) : hit.value;
+  // The test route sends an empty list and a null alike, as no value. The server's own scoring
+  // (live 2026-12-29) gives an empty ARRAY / OBJECT output size 0, and ERROR for a null text output.
+  const emptyContainer = hit.value === null && e.path.length === 0 && CONTAINER_TYPES.has((types[e.output] ?? "").toUpperCase());
+  const actual = e.size ? (emptyContainer ? 0 : sizeOf(hit.value)) : hit.value;
   if (e.size && actual === undefined) {
-    return { ...base, actual: hit.value, pass: false, reason: `${lhsText(e)}: the value has no size` };
+    const why = hit.value === null ? "the value is null (an empty list has size 0 only when the output is declared ARRAY, OBJECT or JSON)" : "the value has no size";
+    return { ...base, actual: hit.value, pass: false, reason: `${lhsText(e)}: ${why}` };
   }
   let pass: boolean;
   let reason: string | undefined;
@@ -259,7 +276,9 @@ export function evaluateExpectation(outputs: Record<string, unknown>, e: Expecta
         pass = false;
         reason = "actual value is not a number";
       } else {
-        pass = e.op === "gt" ? a > b : e.op === "lt" ? a < b : e.op === "ge" ? a >= b : a <= b;
+        // a long number given as text keeps its digits; the rounded values decide only what text cannot
+        const order = compareDecimals(String(actual), e.text) ?? (a > b ? 1 : a < b ? -1 : 0);
+        pass = e.op === "gt" ? order > 0 : e.op === "lt" ? order < 0 : e.op === "ge" ? order >= 0 : order <= 0;
       }
     }
   }
@@ -268,8 +287,8 @@ export function evaluateExpectation(outputs: Record<string, unknown>, e: Expecta
   return out;
 }
 
-export function evaluateExpectations(outputs: Record<string, unknown>, list: Expectation[]): ExpectationResult[] {
-  return list.map((e) => evaluateExpectation(outputs, e));
+export function evaluateExpectations(outputs: Record<string, unknown>, list: Expectation[], types?: OutputTypes): ExpectationResult[] {
+  return list.map((e) => evaluateExpectation(outputs, e, types));
 }
 
 // ── test-case assertions (advance-mode SpEL) ──────────────────────────────

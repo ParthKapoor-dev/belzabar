@@ -87,6 +87,8 @@ Arguments:
                             loses the rows even when the text is the same)
                           exit {onFailure, code, message}
                           exitIf {when, code, message} | null   conditional exit
+                            (the caller still gets HTTP 200, not `code`; to answer
+                            an HTTP error, fail the step and use `exit`)
                           loop {over:"#{list}"} | {times:n} | {while:"<SpEL>"} |
                                {from,to,by} (+counter, parallel, threads) | null
                           account <id|nickname> (db_service; may be omitted

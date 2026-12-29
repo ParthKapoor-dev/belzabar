@@ -14,8 +14,8 @@ with --story to present a method for approval before `ad create` / `ad save`.
 
 The default step table has a Gates column: entry condition (`when`), loop,
 conditional exit (`exit-if <expr> → <code>`: the method returns after the
-step when it holds), `exit-on-fail`, `async` and the step's account. Step
-detail (--service-detail / --full) adds "Exit If", the exit code/message and
+step when it holds, still with HTTP 200), `exit-on-fail`, `async` and the
+step's account. Step detail (--service-detail / --full) adds "Exit If", the exit code/message and
 "Account"; the header shows Deprecated / Scope / Timeout when set. Conditions
 and exit conditions are never cut; any other cut text ends `…(+N, use --full)`.
 

@@ -5,14 +5,16 @@
 // The body is the method as fetched (test-before-save), so the same function
 // runs a DRAFT and its PUBLISHED copy with identical inputs.
 
-import { CliError, readJsonOrNull } from "@belzabar/core";
+import { CliError, isObj, readJsonOrNull } from "@belzabar/core";
 import { testMethodMultipart } from "./api/v1";
+import { decodeBase64Strict } from "./base64";
+import { exactNumbers } from "./decimal";
 import { ErrorParser, detectJavaException, type ParsedError } from "./error-parser";
 import { ServiceHydrator } from "./hydrator";
 import { executionError } from "./exec-error";
 import { splitLocalFiles } from "./input-collector";
 import { buildV1TestPayload, stepAutomationId, v1TestFormData } from "./payload-builder";
-import type { HydratedMethod, ParsedStep } from "./types/common";
+import type { HydratedMethod, ParsedStep, StepInput } from "./types/common";
 import type { V1RawMethodResponse } from "./types/v1-wire";
 
 /**
@@ -83,6 +85,22 @@ function genericFailureHint(err: ParsedError, step: ParsedStep | undefined): str
   );
 }
 
+/** A step the platform ran with a `#{…}` it could not evaluate left in as text. */
+export interface LiteralInput {
+  step: number;
+  description: string;
+  /** The inputs holding an expression that did not render, as written; empty when the method body does not show them. */
+  inputs: string[];
+}
+
+/** The step whose conditional exit (`exitIf`) ended the run: the steps after it did not run. */
+export interface ExitedAt {
+  step: number;
+  description: string;
+  /** The exit's configured code. The run itself still answers HTTP 200. */
+  code: number | string | null;
+}
+
 export interface TestRun {
   success: boolean;
   status: "SUCCESS" | "FAILED";
@@ -93,7 +111,15 @@ export interface TestRun {
   parsedOutput: unknown;
   /** Every method output: code → value (JSON text parsed). */
   outputs: Record<string, unknown>;
+  /** Declared type of each method output, by code. */
+  outputTypes: Record<string, string>;
   failedStep: FailedStep | null;
+  /** Why the run failed, as the run itself reports it: with a tolerated step failure before it, not failedStep's error. */
+  failure: ParsedError | null;
+  /** Steps that ran with an input sent as its literal text, because a `#{…}` in it could not be evaluated. */
+  literalInputs: LiteralInput[];
+  /** The conditional exit that ended the run, as the response reports it; null when none did. */
+  exitedAt: ExitedAt | null;
   trace: ServiceTraceRow[];
   serviceResults: ServiceResult[];
   timing: RunTiming;
@@ -105,7 +131,7 @@ function parseOutput(testResult: unknown): unknown {
   const trimmed = testResult.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
-      return JSON.parse(testResult);
+      return JSON.parse(testResult, exactNumbers);
     } catch {
       return testResult;
     }
@@ -152,8 +178,42 @@ export function outputsMap(result: Record<string, unknown>): Record<string, unkn
 
 type Svc = Record<string, any>;
 
-function stepStatus(svc: Svc, step?: ParsedStep): StepStatus {
-  if (svc.executionStatus?.failed) return "failed";
+/**
+ * The failure status of each response row, or null. A step whose `#{…}` could not be evaluated
+ * often reports success in its own row: only the run's `failingSteps` / `failingStepsStatuses`
+ * name it (live 2026-12-29), so a row they list is failed too.
+ */
+function failureStatuses(services: Svc[], run: Svc | undefined): Array<Svc | null> {
+  const listed: unknown[] = Array.isArray(run?.failingSteps) ? run.failingSteps : [];
+  const statuses: Svc[] = Array.isArray(run?.failingStepsStatuses) ? run.failingStepsStatuses.filter(isObj) : [];
+  return services.map((svc, idx) => {
+    if (svc.executionStatus?.failed) return svc.executionStatus;
+    const n = svc.orderIndex ?? svc.executionStatus?.stepIndex ?? idx + 1;
+    if (!listed.includes(n)) return null;
+    return statuses.find((s) => s.stepIndex === n) ?? { failed: true, message: run?.message, statusCode: run?.statusCode };
+  });
+}
+
+/** What the platform reports for a step that ran with a `#{…}` it could not evaluate (the input keeps its text). */
+const UNEVALUATED = "Mismatch in input and query";
+
+/** The step's inputs, as written, that hold an expression and did not render. */
+function unrenderedInputs(step: ParsedStep | undefined, rendered: Rendered[]): string[] {
+  const done = new Set(rendered.map((r) => r.template));
+  const out: string[] = [];
+  const walk = (list: StepInput[] | undefined) => {
+    for (const i of list ?? []) {
+      const text = i.encodingType === "BASE_64" && i.value ? decodeBase64Strict(i.value) ?? i.value : i.value;
+      if (text?.includes("#{") && !done.has(i.value) && !done.has(text)) out.push(text);
+      walk(i.mappings);
+    }
+  };
+  walk(step?.inputs);
+  return out;
+}
+
+function stepStatus(svc: Svc, failure: Svc | null, step?: ParsedStep): StepStatus {
+  if (failure) return "failed";
   if (step?.runAsync) return "dispatched (async)";
   if (!svc.executionStatus || svc.executionStatus.executed === false) return "skipped";
   return "success";
@@ -254,17 +314,19 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
   const execStatus = result.executionStatus as Record<string, unknown> | undefined;
   const timing: RunTiming = { executionMs: toMs(execStatus?.executionTime), totalMs: toMs(execStatus?.totalExecutionTime) };
   const runMs = timing.totalMs ?? timing.executionMs;
-  const failedIdx = services.findIndex((s) => s.executionStatus?.failed);
-  const failedSvc = failedIdx >= 0 ? services[failedIdx]! : null;
+  const failures = failureStatuses(services, execStatus);
+  const failedIdx = failures.findIndex((f) => f !== null);
   let failedStep: FailedStep | null = null;
-  if (failedSvc) {
+  if (failedIdx >= 0) {
+    const failedSvc = services[failedIdx]!;
+    const status = failures[failedIdx]!;
     const meta = stepFor(failedSvc, failedIdx);
     failedStep = {
       index: meta.step,
       automationId: failedSvc.automationId,
       description: meta.description,
-      parsedError: ErrorParser.parse(failedSvc.executionStatus),
-      ...(typeof failedSvc.executionStatus?.statusCode === "number" ? { statusCode: failedSvc.executionStatus.statusCode } : {}),
+      parsedError: ErrorParser.parse(status),
+      ...(typeof status.statusCode === "number" ? { statusCode: status.statusCode } : {}),
     };
     const hint = genericFailureHint(failedStep.parsedError, meta.hit);
     if (hint) failedStep.hint = hint;
@@ -277,10 +339,10 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
       step: meta.step,
       automationId: svc.automationId,
       description: meta.description,
-      status: stepStatus(svc, meta.hit),
+      status: stepStatus(svc, failures[idx]!, meta.hit),
       totalTime: msText(timeMs),
       timeMs,
-      errorSummary: svc.executionStatus?.failed ? ErrorParser.parse(svc.executionStatus).summary : undefined,
+      errorSummary: failures[idx] ? ErrorParser.parse(failures[idx]).summary : undefined,
     };
     if (meta.hit?.repeatStepExecution) row.loop = true;
     if (meta.hit?.runAsync) row.async = true;
@@ -294,7 +356,7 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
       step: meta.step,
       automationId: svc.automationId,
       description: meta.description,
-      status: stepStatus(svc, meta.hit),
+      status: stepStatus(svc, failures[idx]!, meta.hit),
       outputs: ((svc.outputs || []) as Svc[])
         .filter((o) => o.testResult !== undefined)
         .map((o) => ({ code: o.code, value: parseOutput(o.testResult) })),
@@ -304,6 +366,20 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
     if (rendered.length > 0) sr.renderedInputs = rendered;
     return sr;
   });
+
+  const literalInputs: LiteralInput[] = services.flatMap((svc, idx) => {
+    if (failures[idx]?.message !== UNEVALUATED) return [];
+    const meta = stepFor(svc, idx);
+    return [{ step: meta.step, description: meta.description, inputs: unrenderedInputs(meta.hit, renderedInputs(svc)) }];
+  });
+
+  // the response carries each exit condition's result ("true" / "false"): nothing is inferred from skipped steps
+  const exitIdx = services.findIndex((svc) => String(svc.forceReturnTestConditionResult) === "true");
+  let exitedAt: ExitedAt | null = null;
+  if (exitIdx >= 0) {
+    const meta = stepFor(services[exitIdx]!, exitIdx);
+    exitedAt = { step: meta.step, description: meta.description, code: meta.hit?.forceReturnStatusCode ?? null };
+  }
 
   const outputsArr = Array.isArray(result.outputs) ? (result.outputs as Svc[]) : [];
   const output = outputsArr[0]?.testResult ?? null;
@@ -315,7 +391,11 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
     output,
     parsedOutput: parseOutput(output),
     outputs: outputsMap(result),
+    outputTypes: Object.fromEntries(hydrated.outputs.map((o) => [o.code, String(o.type ?? "")])),
     failedStep,
+    failure: !success && execStatus?.message ? ErrorParser.parse(execStatus) : null,
+    literalInputs,
+    exitedAt,
     trace,
     serviceResults,
     timing,

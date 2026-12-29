@@ -6,11 +6,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "fs";
 import { join } from "path";
+import { CliError } from "@belzabar/core";
 import { jsonFixtures, type RecordedRequest, runCommand, scratchDir } from "@belzabar/core/testing";
 import testCaseCommand from "../../commands/test-case/index";
 import testCommand from "../../commands/test/index";
 import { caseFromWire, caseToWire, diffCases, parseCaseInput, serializeCaseFile } from "../../lib/test-cases/case-file";
-import { checkExpectedFailure, expectedFailureFromWire, expectedFailureToWire } from "../../lib/test-cases/expected-failure";
+import { checkExpectedFailure, errorOutcome, expectedFailureFromWire, expectedFailureToWire, runOutcome } from "../../lib/test-cases/expected-failure";
+import { ErrorParser } from "../../lib/error-parser";
 import { definitionRoute, fakeAdEnv } from "./helpers/fake-ad";
 
 const FIX = join(import.meta.dir, "../fixtures");
@@ -51,11 +53,60 @@ describe("expected failure in a case file", () => {
   test("scoring: the right refusal passes; success or another refusal fails with the reason", () => {
     const e = { status: 400, message: "empty" };
     expect(checkExpectedFailure(e, { failed: true, status: 400, message: "settingName is empty" }).pass).toBe(true);
-    // the message may be in the parsed error's detail
-    expect(checkExpectedFailure(e, { failed: true, status: 400, message: "Validation failed", detail: "settingName is empty" }).pass).toBe(true);
+    // detail holds the step's source and stack: text found only there is not the message (D2)
+    expect(checkExpectedFailure(e, { failed: true, status: 400, message: "Validation failed", detail: "throw new Error('empty')" }).pass).toBe(false);
     expect(checkExpectedFailure(e, { failed: false, status: 200, message: null }).reason).toBe("expected a refusal with status 400 and a message containing 'empty', but the method succeeded");
     expect(checkExpectedFailure(e, { failed: true, status: 403, message: "denied" }).reason).toBe("expected a refusal with status 400 and a message containing 'empty', got status 403 and message 'denied'");
     expect(checkExpectedFailure({ status: 400 }, { failed: true, status: 400, message: "anything" }).pass).toBe(true);
+  });
+});
+
+describe("the message a refusal is matched on (D2)", () => {
+  // live shape of a custom-code throw: message, source line, caret, stack, the whole step
+  const thrown = (error: string) => JSON.stringify({ status: 500, status_message: "Error!", error });
+  const CODE =
+    "<anonymous>:8: Error: first line\nsecond line\n    };function executeJs(){ if (a) { throw new Error('other reason'); }\n                    ^\n\n" +
+    "Error: first line\nsecond line\n    at executeJs (<anonymous>:8:55)\n\ncode:const consoleResults = [];function executeJs(){ throw new Error('other reason'); }";
+  const outcome = (message: string, failedStep: string | null = null) =>
+    runOutcome({
+      success: false,
+      statusCode: 500,
+      failure: ErrorParser.parse({ message }),
+      failedStep: failedStep === null ? null : { parsedError: ErrorParser.parse({ message: failedStep }) },
+    });
+  const matches = (message: string, text: string, step?: string) => checkExpectedFailure({ message: text }, outcome(message, step)).pass;
+
+  test("custom code: every line of what was thrown, never the source, the stack or the step", () => {
+    expect(outcome(thrown(CODE)).message).toBe("<anonymous>:8: Error: first line\nsecond line");
+    expect(matches(thrown(CODE), "second line")).toBe(true);
+    for (const leak of ["other reason", "executeJs", "consoleResults"]) expect(matches(thrown(CODE), leak)).toBe(false);
+    // a thrown text has no stack section
+    expect(outcome(thrown("<anonymous>:8: plain text\n    throw 'plain text'; // note\n   ^\n\ncode:x note")).message).toBe("<anonymous>:8: plain text");
+  });
+
+  test("an exit message, a JSON exit message, a database error and result.message match", () => {
+    expect(matches("INVALID_NAME: name is refused\ncode: X1", "code: X1")).toBe(true);
+    expect(matches('{"reason":"NOT_ALLOWED","field":"name"}', "NOT_ALLOWED")).toBe(true);
+    expect(matches('{"result":{"message":"Unexpected error","databaseError":"org.postgresql.util.PSQLException: ERROR: division by zero"}}', "division by zero")).toBe(true);
+    const grammar = "StatementCallback; bad SQL grammar [select 'leak' from t]; nested exception is org.postgresql.util.PSQLException: ERROR: column \"x\" does not exist";
+    expect(matches(JSON.stringify({ result: { databaseError: grammar } }), 'column "x" does not exist')).toBe(true);
+    expect(matches(JSON.stringify({ result: { databaseError: grammar } }), "leak")).toBe(false);
+    expect(matches(JSON.stringify({ result: { message: "Student not found", stackTrace: "at a.b.C" } }), "Student not found")).toBe(true);
+  });
+
+  test("a tolerated failure in an earlier step is not the refusal", () => {
+    expect(matches("denied", "denied", thrown(CODE))).toBe(true);
+    expect(matches("denied", "first line", thrown(CODE))).toBe(false);
+  });
+
+  test("the route's own 400 matches on its message; a login error is never the method's status", () => {
+    const e = new CliError("Execution failed (400): The following inputs are mandatory must", {
+      code: "TEST_EXECUTION_FAILED",
+      details: { status: 400, methodMessage: "The following inputs are mandatory must" },
+    });
+    expect(checkExpectedFailure({ status: 400, message: "mandatory must" }, errorOutcome(e)).pass).toBe(true);
+    expect(checkExpectedFailure({ message: "Execution failed" }, errorOutcome(e)).pass).toBe(false);
+    expect(checkExpectedFailure({ status: 401 }, errorOutcome(new CliError("x", { code: "AUTH_EXPIRED", details: { status: 401 } }))).pass).toBe(false);
   });
 });
 

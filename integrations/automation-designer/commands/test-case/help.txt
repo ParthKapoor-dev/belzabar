@@ -60,7 +60,7 @@ Actions:
 
 Flags:
   --file <path>         Test case JSON: a case file (see below) or a UI test-case body
-                        (create, update); an array of them (bulk).
+                        (create, update); an array of them (bulk only).
   --name <name>         Test case name (create). Convention: <method>.<scenario>.<outcome>.<n>
                         At most 96 characters (the server answers a longer one with
                         a bare HTTP 500): create, update, bulk and sync refuse it
@@ -95,6 +95,9 @@ Flags:
                         failed or errored, AD_TESTCASE_NOT_CHECKED when the only
                         problem is assertions wi-impl could not evaluate;
                         AD_TESTCASE_NONE when the suite has no active case).
+                        A case with no assertion and no "expect" checks nothing:
+                        it is PASS with noChecks: true, counted in
+                        data.noChecks and named in a warning.
   --case <name>         run-suite --wait: run only this case (repeatable; an unknown
                         name is AD_TESTCASE_NOT_FOUND before anything runs).
   --match <text>        run-suite --wait: run only the cases whose name contains the
@@ -126,7 +129,8 @@ separate git repo and sync to any env):
   }
   A case that checks a refusal adds "expect": {"status": 400, "message": "…"}
   (either or both): run-suite --wait and `ad test --case` then PASS it when
-  the run is refused with that HTTP status and a message containing that text,
+  the run is refused with that HTTP status and a message containing that text
+  (the message alone: not the step's source or stack that follow it),
   and FAIL it when the method succeeds or refuses otherwise (data.cases[]
   .expectedFailure {expected, actual, pass, reason?}). The server cannot score
   a refusal (its own run reports ERROR), so wi-impl stores it as an assertion

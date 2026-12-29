@@ -1,7 +1,7 @@
-import { apiFetch, CliError, type CommandModule, defineArgs, ok, printErr, redactSecrets, redactString } from "@belzabar/core";
+import { apiFetch, CliError, type CommandModule, type CommandResult, defineArgs, failWithData, ok, printErr, redactSecrets, redactString } from "@belzabar/core";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { requireConfirmation } from "../../lib/args/confirm";
-import { repeatStats, type RepeatStats } from "../../lib/repeat";
+import { repeatStats, type RepeatFailure, type RepeatStats } from "../../lib/repeat";
 import { executionError } from "../../lib/exec-error";
 import { readStream } from "../../lib/stream-parser";
 import { adApi } from "../../lib/api/index";
@@ -44,8 +44,8 @@ interface RunMethodData {
   streamChunks?: string[];
   /** Final envelope of a streaming response — present only when streaming. */
   finalResponse?: unknown;
-  /** --repeat N: every run's times (response is the first run's). serverMs: executionStatus.totalExecutionTime. */
-  repeat?: { runs: number; serverMs: RepeatStats | null; wallMs: RepeatStats };
+  /** --repeat N: every run's times (response is the first run's). serverMs: executionStatus.totalExecutionTime. failures: the later runs that failed. */
+  repeat?: { runs: number; completed: number; failed: number; failures: RepeatFailure[]; serverMs: RepeatStats | null; wallMs: RepeatStats };
   raw?: {
     payload: unknown;
   };
@@ -267,17 +267,42 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
     let timing: RunMethodData["repeat"];
     if (repeat > 1) {
       const wall = [Date.now() - started];
+      const failures: RepeatFailure[] = [];
       const server = [serverMs(parseJson(text))];
       for (let i = 1; i < repeat; i++) {
         const t0 = Date.now();
-        const again = await (await execute()).text();
+        let again: string;
+        try {
+          again = await (await execute()).text();
+        } catch (err) {
+          // the runs so far are kept; anything but the method's own failure (login, network) stops the rest
+          if (!(err instanceof CliError)) throw err;
+          failures.push({ run: i + 1, code: err.code, message: err.message, details: err.details });
+          printErr(`run ${i + 1}/${repeat}: FAILED (${err.message}), wall ${Date.now() - t0}ms`);
+          if (err.code !== "EXECUTION_FAILED") break;
+          continue;
+        }
         wall.push(Date.now() - t0);
         server.push(serverMs(parseJson(again)));
-        printErr(`run ${i + 1}/${repeat}: server ${server[i] != null ? `${Math.round(server[i]!)}ms` : "-"}, wall ${wall[i]}ms`);
+        printErr(`run ${i + 1}/${repeat}: server ${server.at(-1) != null ? `${Math.round(server.at(-1)!)}ms` : "-"}, wall ${wall.at(-1)}ms`);
       }
       const known = server.filter((x): x is number => x != null);
-      timing = { runs: repeat, serverMs: known.length ? repeatStats(known) : null, wallMs: repeatStats(wall) };
+      timing = { runs: repeat, completed: wall.length, failed: failures.length, failures, serverMs: known.length ? repeatStats(known) : null, wallMs: repeatStats(wall) };
     }
+    // a later run that failed fails the command (the first run's failure threw already)
+    const done = (data: RunMethodData): CommandResult<RunMethodData> => {
+      if (timing) data.repeat = timing;
+      if (raw) data.raw = { payload };
+      if (!timing || timing.failed === 0) return ok(data);
+      const last = timing.failures.at(-1)!;
+      const notRun = last.code === "EXECUTION_FAILED" ? 0 : repeat - last.run;
+      return failWithData(
+        last.code,
+        `${timing.failed} of ${repeat} runs failed: ${timing.failures.map((f) => `run ${f.run}: ${f.message}`).join(" | ")}${notRun > 0 ? `; stopped there, ${notRun} not run` : ""}`,
+        data,
+        { details: { runs: timing.failures } },
+      );
+    };
     try {
       const json = JSON.parse(text);
       const data: RunMethodData = {
@@ -291,9 +316,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
         response: redact(json),
         responseFormat: "json",
       };
-      if (timing) data.repeat = timing;
-      if (raw) data.raw = { payload };
-      return ok(data);
+      return done(data);
     } catch {
       const data: RunMethodData = {
         publishedId,
@@ -306,14 +329,12 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
         response: redactString(text),
         responseFormat: "text",
       };
-      if (timing) data.repeat = timing;
-      if (raw) data.raw = { payload };
-      return ok(data);
+      return done(data);
     }
   },
   presentHuman(envelope, ui) {
-    if (!envelope.ok) return;
-    const data = envelope.data as RunMethodData;
+    const data = envelope.data as RunMethodData | null;
+    if (!data) return;
     ui.success(`Method executed: ${data.publishedId}${data.ranVersion ? ` (${data.ranVersion.label})` : ""}`);
     ui.table(
       ["Property", "Value"],
@@ -331,6 +352,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
       const r = data.repeat;
       const line = (x: RepeatStats | null) => (x ? `min ${Math.round(x.min)}ms, median ${Math.round(x.median)}ms, max ${Math.round(x.max)}ms` : "-");
       ui.section(`Repeat (${r.runs} runs)`);
+      for (const f of r.failures) ui.error(`Run ${f.run}: ${f.message}`);
       ui.text(`Server time: ${line(r.serverMs)}`);
       ui.text(`Wall time:   ${line(r.wallMs)}`);
     }

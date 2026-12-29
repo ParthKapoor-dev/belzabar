@@ -10,11 +10,13 @@
 // run that succeeds as FAIL (a refusal is ERROR there either way).
 
 import { CliError, isObj } from "@belzabar/core";
+import type { ParsedError } from "../error-parser";
+import { sqlDatabaseMessage } from "../sql/result";
 
 export interface ExpectedFailure {
   /** The HTTP status the run answers (the failing step's exit code: 400, 403, …). */
   status?: number;
-  /** Text the failure message contains. */
+  /** Text the failure message contains (the message only: never the step's source or stack). */
   message?: string;
 }
 
@@ -61,7 +63,7 @@ export function expectedFailureFromWire(w: Record<string, unknown>): ExpectedFai
 export interface ExpectedFailureResult {
   expected: ExpectedFailure;
   pass: boolean;
-  /** What the run did: its HTTP status and failure message (null when it succeeded). */
+  /** What the run did: its HTTP status and failure message (null when it succeeded). `detail` (stack, source) is shown, never matched. */
   actual: { failed: boolean; status: number | null; message: string | null; detail?: string };
   reason?: string;
 }
@@ -75,21 +77,55 @@ export function checkExpectedFailure(e: ExpectedFailure, actual: ExpectedFailure
   if (!actual.failed) return { ...base, pass: false, reason: `expected a refusal with ${describe(e)}, but the method succeeded` };
   const problems: string[] = [];
   if (e.status !== undefined && actual.status !== e.status) problems.push(`status ${actual.status ?? "(none)"}`);
-  if (e.message !== undefined && ![actual.message, actual.detail].some((t) => t?.includes(e.message!))) problems.push(`message '${actual.message ?? ""}'`);
+  if (e.message !== undefined && !actual.message?.includes(e.message)) problems.push(`message '${actual.message ?? ""}'`);
   if (problems.length === 0) return { ...base, pass: true };
   return { ...base, pass: false, reason: `expected a refusal with ${describe(e)}, got ${problems.join(" and ")}` };
 }
 
-/** A run's outcome for {@link checkExpectedFailure}: from a test run, or from the error a run threw. */
-export function runOutcome(run: { success: boolean; statusCode: number | null; failedStep: { parsedError: { summary: string; detail: string } } | null }): ExpectedFailureResult["actual"] {
+/**
+ * A thrown error's own text out of the code runner's report, which goes on with the source line,
+ * a `^` under the throw, the stack and the step's whole code (live 2026-12-29):
+ *   `<anonymous>:8: Error: first line\nsecond line\n    <source line>\n      ^\n\nError: …\n    at …\n\ncode:…`
+ */
+function thrownText(report: string): string {
+  const lines = report.split("\n");
+  const caret = lines.findIndex((l) => /^\s*\^+\s*$/.test(l));
+  if (caret >= 2) return lines.slice(0, caret - 1).join("\n");
+  const end = lines.findIndex((l, i) => i > 0 && /^\s+at \S|^code:/.test(l));
+  return (end > 0 ? lines.slice(0, end) : lines).join("\n");
+}
+
+/**
+ * The failure's real message, whole: what was thrown, the exit message or the database's own
+ * error. Unlike `detail` it never holds the step's source, its stack or the SQL statement.
+ */
+function failureText(e: ParsedError): string {
+  if (e.type === "DB") return sqlDatabaseMessage(e.detail);
+  // plain text is the message itself, unless it is a code runner's report
+  if (e.type === "UNKNOWN" && !/^<\w+>:\d+: /.test(e.detail)) return e.detail;
+  // `result.message` with a stack trace (or the whole JSON) as its detail
+  if (e.type === "CODE" && e.summary !== "Execution Error" && !e.detail.startsWith(e.summary.replace(/…$/, ""))) return e.summary;
+  return thrownText(e.detail);
+}
+
+/**
+ * A run's outcome for {@link checkExpectedFailure}. The run's own failure comes first: a step
+ * whose failure was tolerated before the refusal is `failedStep`, but not why the run was refused.
+ */
+export function runOutcome(run: { success: boolean; statusCode: number | null; failure: ParsedError | null; failedStep: { parsedError: ParsedError } | null }): ExpectedFailureResult["actual"] {
   if (run.success) return { failed: false, status: run.statusCode, message: null };
-  const err = run.failedStep?.parsedError;
+  const err = run.failure ?? run.failedStep?.parsedError;
   if (!err) return { failed: true, status: run.statusCode, message: null };
-  return { failed: true, status: run.statusCode, message: err.summary, ...(err.detail && err.detail !== err.summary ? { detail: err.detail } : {}) };
+  const message = failureText(err);
+  return { failed: true, status: run.statusCode, message, ...(err.detail && err.detail !== message ? { detail: err.detail } : {}) };
 }
 
 /** A thrown run error (e.g. the route's own 400 for a missing mandatory input) as an outcome. */
 export function errorOutcome(err: unknown): ExpectedFailureResult["actual"] {
-  const status = err instanceof CliError && isObj(err.details) && typeof err.details.status === "number" ? err.details.status : null;
+  const details = err instanceof CliError && isObj(err.details) ? err.details : {};
+  // a login or gateway error carries a status too, but it is not the method's answer
+  const status = err instanceof CliError && err.code === "TEST_EXECUTION_FAILED" && typeof details.status === "number" ? details.status : null;
+  // the method's own message, without wi-impl's "Execution failed (400): "
+  if (typeof details.methodMessage === "string") return { failed: true, status, message: details.methodMessage };
   return { failed: true, status, message: err instanceof Error ? err.message : String(err) };
 }

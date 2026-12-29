@@ -37,6 +37,8 @@ interface CaseRunResult {
   assertions: { total: number; passed: number; failed: number; results: ExpectationResult[] };
   /** Assertions wi-impl cannot evaluate locally (raw SpEL other than the stored forms). */
   unevaluated: string[];
+  /** The case holds no assertion and expects no refusal: its PASS only says the run succeeded. */
+  noChecks?: true;
   /** Stored assertions the server cannot evaluate either (the old `neq` / infix `contains`). */
   warnings?: string[];
   failedStep?: FailedStep | null;
@@ -51,6 +53,8 @@ export interface SuiteRunSummary {
   failed: number;
   errored: number;
   notChecked: number;
+  /** Cases that check nothing; present only when there are some. */
+  noChecks?: number;
   cases: CaseRunResult[];
 }
 
@@ -69,11 +73,12 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
     for (const d of c.duplicates ?? []) {
       warnings.push(`input '${d.key}' is stored ${d.dropped.length + 1} times: run with ${JSON.stringify(d.kept)}, the row holding a value (also stored: ${d.dropped.map((v) => JSON.stringify(v)).join(", ")})`);
     }
-    const base = { id: c.id, name: c.file.name, unevaluated, ...(warnings.length > 0 ? { warnings } : {}) };
     const expect = c.file.expect;
+    const noChecks = c.file.assertions.length === 0 && !expect;
+    const base = { id: c.id, name: c.file.name, unevaluated, ...(noChecks ? { noChecks: true as const } : {}), ...(warnings.length > 0 ? { warnings } : {}) };
     try {
       const run = await runInlineTest(method, runnableInputs(c.file));
-      const results = evaluateExpectations(run.outputs, expectations);
+      const results = evaluateExpectations(run.outputs, expectations, run.outputTypes);
       const passed = results.filter((r) => r.pass).length;
       const refusal = expect ? checkExpectedFailure(expect, runOutcome(run)) : undefined;
       const status: CaseStatus = refusal
@@ -113,6 +118,7 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
       });
     }
   }
+  const noChecks = cases.filter((c) => c.noChecks).length;
   const count = (s: CaseStatus) => cases.filter((c) => c.status === s).length;
   return {
     total: cases.length,
@@ -120,6 +126,7 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
     failed: count("FAIL"),
     errored: count("ERROR"),
     notChecked: count("NOT_CHECKED"),
+    ...(noChecks > 0 ? { noChecks } : {}),
     cases,
   };
 }

@@ -525,6 +525,9 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
           ]);
           logIntent("POST", `/rest/api/automation/chain/test (x${suite.cases.length})`, { chainUuid: uuid, wait: true });
           const summary = await runSuiteCases(method, suite);
+          if (summary.noChecks) {
+            context.warn(`${summary.noChecks} of ${summary.total} case(s) check nothing (no assertions, no expected refusal): ${summary.cases.filter((c) => c.noChecks).map((c) => c.name).join(", ")}. They pass whenever the run succeeds.`);
+          }
           const skipped = full.cases.length - suite.cases.length;
           const data: RunSuiteWaitData = { action: "run-suite", mode: "wait", chainUuid: uuid, testSuiteId: suite.testSuiteId, skipped, ...summary };
           if (summary.passed < summary.total) {
@@ -749,7 +752,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
         for (const w of c.warnings ?? []) ui.warn(`      ${w}`);
       }
       const skipped = data.skipped > 0 ? ` (${data.skipped} not selected)` : "";
-      ui.text(`${data.passed} passed, ${data.failed} failed, ${data.errored} errored, ${data.notChecked} not checked of ${data.total}${skipped}`);
+      ui.text(`${data.passed} passed, ${data.failed} failed, ${data.errored} errored, ${data.notChecked} not checked of ${data.total}${skipped}${data.noChecks ? `; ${data.noChecks} hold no checks` : ""}`);
       return;
     }
     if (data.action === "delete") {

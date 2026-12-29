@@ -25,7 +25,8 @@ Compact spec (wi-impl expands it to the full V2 body with UI defaults):
   Step keys: service "Svc/method" | code | codeFile | sql | sqlFile (paths
   relative to the spec), inputs {key: value, "body.nested": value}, outputs
   ["key"] | [{key, as, var, type, elementToRetrieve}] | {as: key}, when,
-  exit {onFailure, code, message}, exitIf {when, code, message},
+  exit {onFailure, code, message}, exitIf {when, code, message}
+  (ends the method early; the caller still gets HTTP 200, not `code`),
   loop {over} | {times} | {while} | {from, to, by} (+counter, parallel,
   threads), account (db_service: an id or nickname; it may be omitted only
   when the service has exactly one account on the env — e.g. one env has
