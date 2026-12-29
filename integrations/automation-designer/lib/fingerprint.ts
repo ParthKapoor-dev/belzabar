@@ -165,9 +165,10 @@ export function isBookkeepingKey(k: string): boolean {
 
 /**
  * Not logic, dropped from the fingerprint wherever they appear: free text
- * (a description-only edit must not change it) and deprecation stamps.
+ * (a description-only edit must not change it), the deprecation flag and its
+ * stamps (set without a version; `ad state` reports `deprecated` beside it).
  */
-const NON_LOGIC_KEYS: ReadonlySet<string> = new Set(["description", "summary", "comment", "deprecatedAt", "deprecatedBy"]);
+const NON_LOGIC_KEYS: ReadonlySet<string> = new Set(["description", "summary", "comment", "methodDeprecated", "deprecatedAt", "deprecatedBy"]);
 
 /**
  * The only id fields the fingerprint keeps (normalised): a V1 step names its
