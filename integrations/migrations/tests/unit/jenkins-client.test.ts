@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CliError } from "@belzabar/core";
 import { caughtCliError as caught, fakeFetch, thrownCliError, type FakeFetch, respond } from "@belzabar/core/testing";
-import { assertJenkinsAuth, buildHeaders, fetchCrumb, getBuild, getConsoleChunk, resolveQueueItem, triggerBuild, type JenkinsAuth } from "../../lib/jenkins";
+import { assertJenkinsAuth, buildHeaders, fetchCrumb, getBuild, getConsoleChunk, getFullConsole, resolveQueueItem, triggerBuild, type JenkinsAuth } from "../../lib/jenkins";
 
 const auth: JenkinsAuth = { baseUrl: "https://jenkins.test", user: "u", password: "p", job: "A/b" };
 const JOB = "https://jenkins.test/job/A/job/b";
@@ -22,8 +22,27 @@ describe("jenkins client", () => {
     const e = await caught(getBuild(auth, 99999999));
     expect(e).toBeInstanceOf(CliError);
     expect(e.code).toBe("MIGRATE_JENKINS_BUILD_NOT_FOUND");
-    expect(e.message).toBe("Build #99999999 not found");
+    expect(e.message).toStartWith("Build #99999999 not found");
     expect(JSON.stringify(e.details)).not.toContain("deadbeef");
+  });
+
+  test("a build 404 says why, with the builds the job has", async () => {
+    const TREE = /\/job\/b\/api\/json\?tree=nextBuildNumber/;
+    const job = { nextBuildNumber: 48, firstBuild: { number: 38 }, lastBuild: { number: 47 }, builds: [{ number: 47 }, { number: 40 }, { number: 38 }] };
+    let jobAnswer: any = job;
+    ff = fakeFetch([
+      { url: TREE, response: () => jobAnswer },
+      { url: /\/job\/b\/\d+\//, response: () => respond({ status: 404, text: HTML_404 }) },
+    ]).install();
+    const why = async (n: number, read = getBuild) => { const e = await caught(read(auth, n)); return [e.message, (e.details as any).reason]; };
+    expect(await why(35)).toEqual(["Build #35 not found: Jenkins no longer keeps it (the job discards old builds); it has builds #38 to #47.", "discarded"]);
+    expect((await why(35, getFullConsole as any))[1]).toBe("discarded");
+    expect(await why(48)).toEqual(["Build #48 not found: it has not run; the job has builds #38 to #47.", "not-run"]);
+    expect((await why(40))[1]).toBe("no-permission");
+    expect((await why(41))[1]).toBe("discarded");
+    jobAnswer = respond({ status: 404, text: HTML_404 });
+    expect((await why(40))[1]).toBe("job-unreadable");
+    expect(ff.requests.every((r) => r.method === "GET")).toBe(true);
   });
 
   test("console 5xx → short message with the page title only", async () => {

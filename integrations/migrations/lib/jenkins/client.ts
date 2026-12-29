@@ -32,12 +32,41 @@ async function jenkinsError(res: Response, what: string, code: string, details: 
   });
 }
 
-async function buildNotFoundOr(res: Response, buildNumber: number, what: string, code: string): Promise<CliError> {
+/**
+ * Why a build answers 404, from the job's own build list: Jenkins discards old builds
+ * (the job keeps a limited number), the number has not run yet, or the build is listed
+ * and this user may not read it.
+ */
+async function whyNotFound(auth: JenkinsAuth, buildNumber: number): Promise<{ why: string; details: Record<string, unknown> }> {
+  try {
+    const res = await jenkinsFetch(auth, `${jobBase(auth)}/api/json?tree=nextBuildNumber,firstBuild[number],lastBuild[number],builds[number]`);
+    if (!res.ok) {
+      await res.arrayBuffer().catch(() => undefined);
+      return { why: `the job itself cannot be read either (HTTP ${res.status}): check jenkins.job in the config and the account's permission on it`, details: { reason: "job-unreadable", jobStatus: res.status } };
+    }
+    const job = (await res.json()) as { nextBuildNumber?: number; firstBuild?: { number: number } | null; lastBuild?: { number: number } | null; builds?: Array<{ number: number }> };
+    const first = job.firstBuild?.number;
+    const last = job.lastBuild?.number;
+    if (first === undefined || last === undefined) return { why: "the job has no builds", details: { reason: "no-builds" } };
+    const range = { firstBuild: first, lastBuild: last };
+    const has = `it has builds #${first} to #${last}`;
+    if (buildNumber > last) return { why: `it has not run; the job has builds #${first} to #${last}`, details: { reason: "not-run", ...range } };
+    if (job.builds?.some((b) => b.number === buildNumber)) {
+      return { why: `the job lists it, but this Jenkins account may not read it; the job has builds #${first} to #${last}`, details: { reason: "no-permission", ...range } };
+    }
+    return { why: `Jenkins no longer keeps it (the job discards old builds); ${has}`, details: { reason: "discarded", ...range } };
+  } catch {
+    return { why: "", details: {} };
+  }
+}
+
+async function buildNotFoundOr(auth: JenkinsAuth, res: Response, buildNumber: number, what: string, code: string): Promise<CliError> {
   if (res.status === 404) {
     await res.arrayBuffer().catch(() => undefined);
-    return new CliError(`Build #${buildNumber} not found`, {
+    const { why, details } = await whyNotFound(auth, buildNumber);
+    return new CliError(`Build #${buildNumber} not found${why ? `: ${why}.` : ""}`, {
       code: "MIGRATE_JENKINS_BUILD_NOT_FOUND",
-      details: { buildNumber, status: 404 },
+      details: { buildNumber, status: 404, ...details },
     });
   }
   return jenkinsError(res, what, code, { buildNumber });
@@ -159,7 +188,7 @@ export async function resolveQueueItem(
 export async function getBuild(auth: JenkinsAuth, buildNumber: number): Promise<BuildInfo> {
   const url = `${jobBase(auth)}/${buildNumber}/api/json`;
   const res = await jenkinsFetch(auth, url);
-  if (!res.ok) throw await buildNotFoundOr(res, buildNumber, `Failed to fetch build #${buildNumber}`, "MIGRATE_JENKINS_BUILD_READ_FAILED");
+  if (!res.ok) throw await buildNotFoundOr(auth, res, buildNumber, `Failed to fetch build #${buildNumber}`, "MIGRATE_JENKINS_BUILD_READ_FAILED");
   return (await res.json()) as BuildInfo;
 }
 
@@ -170,7 +199,7 @@ export async function getConsoleChunk(
 ): Promise<ConsoleChunk> {
   const url = `${jobBase(auth)}/${buildNumber}/logText/progressiveText?start=${start}`;
   const res = await jenkinsFetch(auth, url);
-  if (!res.ok) throw await buildNotFoundOr(res, buildNumber, `Failed to fetch console of build #${buildNumber}`, "MIGRATE_JENKINS_CONSOLE_READ_FAILED");
+  if (!res.ok) throw await buildNotFoundOr(auth, res, buildNumber, `Failed to fetch console of build #${buildNumber}`, "MIGRATE_JENKINS_CONSOLE_READ_FAILED");
   const text = await res.text();
   const nextOffset = Number(res.headers.get("X-Text-Size") ?? start + text.length);
   const hasMore = res.headers.get("X-More-Data") === "true";
@@ -180,7 +209,7 @@ export async function getConsoleChunk(
 export async function getFullConsole(auth: JenkinsAuth, buildNumber: number): Promise<string> {
   const url = `${jobBase(auth)}/${buildNumber}/consoleText`;
   const res = await jenkinsFetch(auth, url);
-  if (!res.ok) throw await buildNotFoundOr(res, buildNumber, `Failed to fetch full console of build #${buildNumber}`, "MIGRATE_JENKINS_CONSOLE_READ_FAILED");
+  if (!res.ok) throw await buildNotFoundOr(auth, res, buildNumber, `Failed to fetch full console of build #${buildNumber}`, "MIGRATE_JENKINS_CONSOLE_READ_FAILED");
   return await res.text();
 }
 

@@ -9,6 +9,12 @@ FLAGS
   --llm               Emit structured JSON for agent consumption.
   --help, -h          Show this help message.
 
+ERRORS
+  MIGRATE_JENKINS_BUILD_NOT_FOUND  Jenkins keeps only the job's latest builds and
+                      discards older ones; the message says whether the build was
+                      discarded, has not run or is not readable by this account,
+                      and which builds exist (details.firstBuild, lastBuild).
+
 EXAMPLES
   wi-impl migrate status 743
   wi-impl migrate status 743 --llm

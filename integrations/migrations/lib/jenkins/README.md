@@ -24,7 +24,7 @@ queue resolution, build info and progressive console streaming. Re-exported by
   and a short, redacted body summary.
 - Error codes (historical `MIGRATE_JENKINS_*` names): `CONFIG_MISSING`, `CRUMB_FAILED`,
   `PARAMS_FAILED`, `TRIGGER_FAILED`, `NO_QUEUE_LOCATION`, `QUEUE_READ_FAILED`,
-  `QUEUE_CANCELLED`, `BUILD_NOT_FOUND` (message `Build #n not found`), `BUILD_READ_FAILED`,
+  `QUEUE_CANCELLED`, `BUILD_NOT_FOUND` (message `Build #n not found: <why>`, from the job's build list; `details.reason` `discarded` / `not-run` / `no-permission` / `job-unreadable`, with `firstBuild` / `lastBuild`), `BUILD_READ_FAILED`,
   `CONSOLE_READ_FAILED`, `TIMEOUT`, `NO_PROFILE_PARAM` (raised in `lib/profiles.ts`); plus
   `JENKINS_QUEUE_TIMEOUT` when `resolveQueueItem` passes its deadline and `MIGRATE_ABORTED`
   when a stream's signal fires.
