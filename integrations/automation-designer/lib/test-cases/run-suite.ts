@@ -16,7 +16,7 @@ import { evaluateExpectations, expectationFromAssertion, isStructured, legacyAss
 import { runnableInputs } from "./case-file";
 import { checkExpectedFailure, errorOutcome, runOutcome, type ExpectedFailureResult } from "./expected-failure";
 import type { SuiteSnapshot } from "./suite";
-import { runInlineTest, type FailedStep } from "../test-run";
+import { runInlineTest, type ExitedAt, type FailedStep, type ToleratedFailure } from "../test-run";
 import type { HydratedMethod } from "../types/common";
 
 type CaseStatus = "PASS" | "FAIL" | "ERROR" | "NOT_CHECKED";
@@ -42,6 +42,10 @@ interface CaseRunResult {
   /** Stored assertions the server cannot evaluate either (the old `neq` / infix `contains`). */
   warnings?: string[];
   failedStep?: FailedStep | null;
+  /** The steps that failed without ending the run; absent when none did. */
+  toleratedFailures?: ToleratedFailure[];
+  /** The conditional exit (`exitIf`) that ended the run; absent when none did. */
+  exitedAt?: ExitedAt;
   error?: string;
   /** The case's `expect` (an expected refusal), scored against the run. */
   expectedFailure?: ExpectedFailureResult;
@@ -102,6 +106,8 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
         assertions: { total: results.length, passed, failed: results.length - passed, results },
       };
       if (!run.success) row.failedStep = run.failedStep;
+      if (run.toleratedFailures.length > 0) row.toleratedFailures = run.toleratedFailures;
+      if (run.exitedAt) row.exitedAt = run.exitedAt;
       if (refusal) row.expectedFailure = refusal;
       cases.push(row);
     } catch (err) {

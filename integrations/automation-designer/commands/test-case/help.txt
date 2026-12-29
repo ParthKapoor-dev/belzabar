@@ -172,6 +172,7 @@ zeros; the suite's executionStatus stays PASS even when an assertion fails, and
 no case carries a result. Use --wait to see results: data {mode:"wait", total,
 passed, failed, errored, notChecked, cases[{id, name, status, execution, outputs,
 assertions{total, passed, failed, results}, unevaluated, warnings?, failedStep?,
+toleratedFailures?, exitedAt?{step, description, code} (the exitIf that ended the run),
 error?, expectedFailure?}]}. Assertions wi-impl cannot evaluate (raw SpEL
 other than the stored forms above) are listed in `unevaluated`, and the case
 is NOT_CHECKED, never PASS. Inputs stored as `{}` ("no value", which every method save writes into

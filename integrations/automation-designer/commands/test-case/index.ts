@@ -748,6 +748,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
         if (c.status === "PASS") ui.success(line);
         else if (c.status === "NOT_CHECKED") ui.warn(line);
         else ui.error(line);
+        if (c.exitedAt) ui.info(`      exited early at step ${c.exitedAt.step} (${c.exitedAt.description})${c.exitedAt.code != null ? `, exit code ${c.exitedAt.code}` : ""}`);
         for (const u of c.unevaluated) ui.info(`      NOT CHECKED ${u} (wi-impl cannot evaluate it locally)`);
         for (const w of c.warnings ?? []) ui.warn(`      ${w}`);
       }

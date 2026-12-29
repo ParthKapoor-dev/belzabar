@@ -7,7 +7,7 @@ import { readFile } from "fs/promises";
 import { CliError, levenshtein } from "@belzabar/core";
 import { resolveInputValues } from "../input-collector";
 import { compareRuns, type CompareOptions, type RunComparison } from "../compare-run";
-import { runInlineTest, type ExitedAt, type FailedStep, type LiteralInput, type RunTiming, type ServiceTraceRow, type TestRun } from "../test-run";
+import { runInlineTest, type ExitedAt, type FailedStep, type LiteralInput, type RunTiming, type ServiceTraceRow, type ToleratedFailure, type TestRun } from "../test-run";
 import type { HydratedMethod } from "../types/common";
 import { evaluateExpectations, parseExpectation, type Expectation, type ExpectationResult } from "./expect";
 
@@ -28,6 +28,8 @@ export interface CaseResult {
   failedStep: FailedStep | null;
   /** Steps that ran with an input sent as its literal text: a `#{…}` in it could not be evaluated. */
   literalInputs?: LiteralInput[];
+  /** The steps that failed without ending the run; absent when none did. */
+  toleratedFailures?: ToleratedFailure[];
   /** The conditional exit that ended the run; absent when none did. */
   exitedAt?: ExitedAt;
   expectations: ExpectationResult[];
@@ -217,6 +219,7 @@ export async function runCases(method: HydratedMethod, cases: CaseRow[], opts: C
         failedStep: run.failedStep,
         expectations,
       };
+      if (run.toleratedFailures.length > 0) row.toleratedFailures = run.toleratedFailures;
       if (run.exitedAt) row.exitedAt = run.exitedAt;
       if (run.literalInputs.length > 0) row.literalInputs = run.literalInputs;
       if (opts.trace) {

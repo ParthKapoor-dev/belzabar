@@ -109,8 +109,8 @@ function failureText(e: ParsedError): string {
 }
 
 /**
- * A run's outcome for {@link checkExpectedFailure}. The run's own failure comes first: a step
- * whose failure was tolerated before the refusal is `failedStep`, but not why the run was refused.
+ * A run's outcome for {@link checkExpectedFailure}. The run's own failure comes first:
+ * it is why the run was refused, whichever steps failed before it.
  */
 export function runOutcome(run: { success: boolean; statusCode: number | null; failure: ParsedError | null; failedStep: { parsedError: ParsedError } | null }): ExpectedFailureResult["actual"] {
   if (run.success) return { failed: false, status: run.statusCode, message: null };

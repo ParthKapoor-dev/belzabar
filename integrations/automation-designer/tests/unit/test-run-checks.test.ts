@@ -178,6 +178,44 @@ describe("a step whose input's #{…} fails (D7, literal text)", () => {
   });
 });
 
+describe("a tolerated failure before the refusal", () => {
+  const TOLERATED = "tolerated one";
+  const REFUSAL = JSON.stringify({ result: { message: "Unexpected error", status: 400, databaseError: "org.postgresql.util.PSQLException: ERROR: division by zero" } });
+  /** Live shape: failingSteps [1, 2], the run's message is step 2's. */
+  const answer = (first = TOLERATED) => {
+    const r = hi();
+    const st = (stepIndex: number, statusCode: number, message: string) => ({ executed: false, failed: true, statusCode, stepIndex, message });
+    const [a, b] = [st(1, 500, first), st(2, 400, REFUSAL)];
+    r.services = [{ ...r.services[0], executionStatus: a }, { orderIndex: 2, outputs: [], mappings: [], executionStatus: b }];
+    r.executionStatus = { ...r.executionStatus, executed: false, failed: true, statusCode: 400, message: REFUSAL, failingSteps: [1, 2], failingStepsStatuses: [a, b] };
+    return r;
+  };
+  const twoSteps = (d: Json) => d.services.push({ ...d.services[0], orderIndex: 2, automationId: 999, description: "refuse" });
+
+  test("failedStep and the message name the step that ended the run; the tolerated one is apart", async () => {
+    for (const first of [TOLERATED, REFUSAL]) {
+      wire([answer(first)], twoSteps);
+      const r = await run(["--input", "name=x"]);
+      expect(r.envelope?.error?.message).toStartWith("The method execution FAILED at step 2 (HTTP 400): Database Error. Tolerated before it: step 1 (");
+      expect(r.envelope?.data).toMatchObject({ failedStep: { index: 2, statusCode: 400 }, toleratedFailures: [{ step: 1, description: "build greeting" }] });
+    }
+  });
+
+  test("ad run names the same step", async () => {
+    wire([respond({ status: 400, json: answer().executionStatus })]);
+    const r = await runCommand(runMethodCommand, [DRAFT, "{}"], { env: ENV });
+    expect(r.envelope?.error?.message).toBe("Execution failed (400) at step 2: org.postgresql.util.PSQLException: ERROR: division by zero");
+  });
+
+  test("an expected refusal matches the refusal, not the tolerated failure", async () => {
+    for (const [message, ok] of [["division by zero", true], [TOLERATED, false]] as const) {
+      wire([answer()], twoSteps);
+      const r = await run(["--case", file("t.json", { name: "t", inputs: { name: "x" }, expect: { status: 400, message } })]);
+      expect(r.envelope?.ok).toBe(ok);
+    }
+  });
+});
+
 describe("--repeat checks every run (D6)", () => {
   test("a later run that misses the expectation fails the command and is reported", async () => {
     const other = hi();
@@ -229,6 +267,12 @@ describe("a conditional exit", () => {
     expect(r.envelope?.ok).toBe(true);
     expect(r.envelope?.data).toMatchObject({ statusCode: 200, exitedAt: { step: 1, description: "build greeting" } });
     expect(String((r.envelope?.data as any).exitedAt.code)).toBe("404");
+  });
+
+  test("run-suite --wait rows carry it", async () => {
+    wire([exiting("true")], exitIf);
+    const r = await runCommand(testCaseCommand, ["run-suite", DRAFT, "--wait", "--yes"], { env: ENV });
+    expect((r.envelope?.data as any).cases[0].exitedAt).toMatchObject({ step: 1, description: "build greeting" });
   });
 
   test("a condition that was false, or not reported, says nothing", async () => {

@@ -16,6 +16,7 @@ import {
   type RunTiming,
   type ServiceTraceRow,
   type TestRun,
+  type ToleratedFailure,
 } from "../../lib/test-run";
 import {
   evaluateExpectations,
@@ -114,6 +115,8 @@ interface TestMethodData {
   /** Every method output: code → value. */
   outputs: Record<string, unknown>;
   failedStep: FailedStep | null;
+  /** The steps that failed without ending the run; absent when none did. */
+  toleratedFailures?: ToleratedFailure[];
   trace: ServiceTraceRow[];
   serviceResults: ServiceResult[];
   /** Server-side run times in ms (executionTime / totalExecutionTime). */
@@ -209,6 +212,7 @@ function refusedRun(err: unknown): TestRun {
     outputs: {},
     outputTypes: {},
     failedStep: null,
+    toleratedFailures: [],
     failure: message ? { summary: message, detail: message, type: "UNKNOWN" } : null,
     literalInputs: [],
     exitedAt: null,
@@ -247,7 +251,8 @@ function runProblem(run: TestRun, expectations: Expectation[], expect: ExpectedF
     ? ` at step ${run.failedStep.index}${http}: ${run.failedStep.parsedError.summary}`
     : `${http}${run.failure ? `: ${run.failure.summary}` : ""}`;
   const hint = run.failedStep?.hint ? ` ${run.failedStep.hint}` : "";
-  return { code: "AD_TEST_FAILED", message: `The method execution FAILED${where}.${hint}` };
+  const tolerated = run.toleratedFailures.length ? ` Tolerated before it: ${run.toleratedFailures.map((t) => `step ${t.step} (${t.summary})`).join(", ")}.` : "";
+  return { code: "AD_TEST_FAILED", message: `The method execution FAILED${where}.${hint}${tolerated}` };
 }
 
 /** Say what runs before it runs: the drafts it does not run, its async steps (context warnings). */
@@ -492,6 +497,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
       serviceResults: run.serviceResults,
       timing: run.timing,
     };
+    if (run.toleratedFailures.length > 0) data.toleratedFailures = run.toleratedFailures;
     if (run.exitedAt) data.exitedAt = run.exitedAt;
     if (run.literalInputs.length > 0) data.literalInputs = run.literalInputs;
     if (expectations.length > 0 || unevaluated.length > 0) data.expectations = block(evaluateExpectations(run.outputs, expectations, run.outputTypes), unevaluated);
@@ -594,6 +600,8 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
         ui.text(data.failedStep.parsedError.detail);
       }
     }
+
+    for (const t of data.toleratedFailures ?? []) ui.info(`Step ${t.step} (${t.description}) failed without ending the run: ${t.summary}`);
 
     ui.section("Outputs");
     const codes = Object.keys(data.outputs);

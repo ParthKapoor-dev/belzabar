@@ -9,7 +9,7 @@ import { CliError, isObj, readJsonOrNull } from "@belzabar/core";
 import { testMethodMultipart } from "./api/v1";
 import { decodeBase64Strict } from "./base64";
 import { exactNumbers } from "./decimal";
-import { ErrorParser, detectJavaException, type ParsedError } from "./error-parser";
+import { ErrorParser, UNEVALUATED, detectJavaException, endingFailure, type ParsedError } from "./error-parser";
 import { ServiceHydrator } from "./hydrator";
 import { executionError } from "./exec-error";
 import { splitLocalFiles } from "./input-collector";
@@ -93,6 +93,13 @@ export interface LiteralInput {
   inputs: string[];
 }
 
+/** A step that failed without ending the run (its exit on failure is off). */
+export interface ToleratedFailure {
+  step: number;
+  description: string;
+  summary: string;
+}
+
 /** The step whose conditional exit (`exitIf`) ended the run: the steps after it did not run. */
 export interface ExitedAt {
   step: number;
@@ -113,8 +120,11 @@ export interface TestRun {
   outputs: Record<string, unknown>;
   /** Declared type of each method output, by code. */
   outputTypes: Record<string, string>;
+  /** The step that ended a failed run; on a run that succeeded, its first tolerated failure. */
   failedStep: FailedStep | null;
-  /** Why the run failed, as the run itself reports it: with a tolerated step failure before it, not failedStep's error. */
+  /** The steps that failed without ending the run. */
+  toleratedFailures: ToleratedFailure[];
+  /** Why the run failed, as the run itself reports it. */
   failure: ParsedError | null;
   /** Steps that ran with an input sent as its literal text, because a `#{…}` in it could not be evaluated. */
   literalInputs: LiteralInput[];
@@ -193,9 +203,6 @@ function failureStatuses(services: Svc[], run: Svc | undefined): Array<Svc | nul
     return statuses.find((s) => s.stepIndex === n) ?? { failed: true, message: run?.message, statusCode: run?.statusCode };
   });
 }
-
-/** What the platform reports for a step that ran with a `#{…}` it could not evaluate (the input keeps its text). */
-const UNEVALUATED = "Mismatch in input and query";
 
 /** The step's inputs, as written, that hold an expression and did not render. */
 function unrenderedInputs(step: ParsedStep | undefined, rendered: Rendered[]): string[] {
@@ -315,7 +322,8 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
   const timing: RunTiming = { executionMs: toMs(execStatus?.executionTime), totalMs: toMs(execStatus?.totalExecutionTime) };
   const runMs = timing.totalMs ?? timing.executionMs;
   const failures = failureStatuses(services, execStatus);
-  const failedIdx = failures.findIndex((f) => f !== null);
+  const failing = failures.flatMap((f, i) => (f ? [i] : []));
+  const failedIdx = failing[execStatus?.failed ? endingFailure(failing.map((i) => failures[i]!.message), execStatus.message) : 0] ?? -1;
   let failedStep: FailedStep | null = null;
   if (failedIdx >= 0) {
     const failedSvc = services[failedIdx]!;
@@ -331,6 +339,14 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
     const hint = genericFailureHint(failedStep.parsedError, meta.hit);
     if (hint) failedStep.hint = hint;
   }
+
+  // an unevaluated input is not tolerated: it fails the run too (literalInputs lists those steps)
+  const toleratedFailures: ToleratedFailure[] = failing
+    .filter((i) => !(execStatus?.failed && (i === failedIdx || failures[i]!.message === UNEVALUATED)))
+    .map((i) => {
+      const { step, description } = stepFor(services[i]!, i);
+      return { step, description, summary: ErrorParser.parse(failures[i]).summary };
+    });
 
   const trace: ServiceTraceRow[] = services.map((svc, idx) => {
     const meta = stepFor(svc, idx);
@@ -393,6 +409,7 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
     outputs: outputsMap(result),
     outputTypes: Object.fromEntries(hydrated.outputs.map((o) => [o.code, String(o.type ?? "")])),
     failedStep,
+    toleratedFailures,
     failure: !success && execStatus?.message ? ErrorParser.parse(execStatus) : null,
     literalInputs,
     exitedAt,

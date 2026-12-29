@@ -140,7 +140,9 @@ Notes:
     full data (failedStep, trace); AD_TEST_EXPECTATION_FAILED wins when an
     expectation failed. The message names the step, the HTTP status the
     run answered (statusCode: 403 for a refusal, as `ad run` would) and the
-    step's own message.
+    step's own message. The step is the one that ended the run; a step that
+    failed before it without ending the run (exit on failure off) is in
+    data.toleratedFailures [{step, description, summary}] and in the message.
   - A step's `exitIf` (conditional exit) ends the run as a SUCCESS with HTTP
     200, whatever its code: the platform does not answer that code. The
     response says which condition was true, so data.exitedAt {step,
@@ -166,10 +168,12 @@ Notes:
     mismatches[] (status, statusCode, failedStep, outputs), differences[],
     outputsCompared, ignored?{paths, order}, draft{status, statusCode, timing},
     published{status, statusCode, outputs, failedStep, trace, timing,
-    expectations?}}, literalInputs?, exitedAt?, repeat?.
+    expectations?}}, literalInputs?, exitedAt?, toleratedFailures?,
+    repeat?.
   - With --cases, data is {uuid, ranVersion, publishedUuid?, cases[{name,
     pass, status (SUCCESS, FAILED or ERROR), statusCode, outputs, failedStep,
-    expectations[], error?{code, message, tool?}, retried?, noChecks?, literalInputs?, exitedAt?, trace?, timing?,
+    expectations[], error?{code, message, tool?}, retried?, noChecks?, literalInputs?, exitedAt?,
+    toleratedFailures?, trace?, timing?,
     compare?{identical, mismatches[], differences[], outputsCompared,
     published{status, statusCode, outputs, failedStep, trace?, timing?,
     error?}}}], summary{total, passed, failed, toolErrors, noChecks?, identical?,

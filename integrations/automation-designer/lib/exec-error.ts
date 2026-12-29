@@ -12,6 +12,7 @@
 
 import { mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
+import { endingFailure } from "./error-parser";
 import { BELZ_CONFIG_DIR, CliError, isObj, redactSecrets, redactString, summarizeBody } from "@belzabar/core";
 
 /** Bodies up to this size go into error.details whole; larger ones go to a file. */
@@ -66,11 +67,11 @@ function errorText(value: unknown): string | null {
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-/** Failing step, status and message of a decoded execution body. */
+/** The step that ended the run, its status and message, of a decoded execution body. */
 export function executionFailure(body: unknown, httpStatus: number | null = null): ExecutionFailure {
   if (!isObj(body)) return { status: httpStatus, step: null, message: errorText(body) };
   const statuses = Array.isArray(body.failingStepsStatuses) ? body.failingStepsStatuses.filter(isObj) : [];
-  const first = statuses[0];
+  const first = statuses[endingFailure(statuses.map((s) => s.message), body.message)];
   const steps = Array.isArray(body.failingSteps) ? body.failingSteps : [];
   const step = num(first?.stepIndex) ?? num(steps[0]);
   const status = num(first?.statusCode) ?? num(body.statusCode) ?? httpStatus;

@@ -82,6 +82,22 @@ export class ErrorParser {
   }
 }
 
+/** What the platform reports for a step that ran with a `#{…}` it could not evaluate (the input keeps its text). */
+export const UNEVALUATED = "Mismatch in input and query";
+
+/**
+ * Which of a failed run's failing steps ended it: the one whose message is the run's own (the
+ * last such step; the platform lists a failure that was tolerated before it too, live
+ * 2026-12-29). An unevaluated input does not stop the run, so there the first one counts.
+ * `messages` are the failing steps' in order; index 0 when the run's message names none.
+ */
+export function endingFailure(messages: unknown[], runMessage: unknown): number {
+  const own = JSON.stringify(runMessage);
+  if (own === undefined) return 0;
+  const same = messages.flatMap((m, i) => (JSON.stringify(m) === own ? [i] : []));
+  return (runMessage === UNEVALUATED ? same[0] : same.at(-1)) ?? 0;
+}
+
 interface DetectedJavaException {
   message: string;
   causeMessage: string | null;
