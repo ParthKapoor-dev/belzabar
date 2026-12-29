@@ -43,6 +43,7 @@ the verification.
    verified targets like the overlay's own.
 3. The validation gate, and for a rename the name check (`name-check.ts`). `--dry-run` stops here and returns `{valid, validation{errors,
    warnings}}` plus the preview from `preview.ts`: `changes[{target, path, before, after}]`,
+   an added, removed or moved step being one entry,
    `order` (new steps named `new#1`, `new#2`…) and `outputsToMethod`. Nothing is written.
 4. Confirmation (`--yes` in `--llm` mode).
 5. Freshness re-GET: `AD_VERSION_CONFLICT` if the draft changed since step 1. The server

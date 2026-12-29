@@ -5,16 +5,17 @@
 
 import { isObj } from "@belzabar/core";
 import { decodeBase64Strict } from "../base64";
+import { pruneEmpty } from "../compact";
 import { diffPaths, getAtPath, pathSegments } from "../serialize/diff";
 import type { V2OverlayPlan } from "../serialize/v2";
 import type { V2MethodResponse } from "../types/v2-wire";
 
 export interface PlannedChange {
-  /** What changes: an overlay key, `step N` (fetched position), or `input k` / `output k` / `variable k`. */
+  /** What changes: an overlay key, `step N` (fetched position), `new#N` (an added step), or `input k` / `output k` / `variable k`. */
   target: string;
   /** Wire path in the body that would be saved. */
   path: string;
-  /** Stored value (code and base64 SQL decoded to text); undefined = absent. */
+  /** Stored value (code and base64 SQL decoded to text; a moved step: `position N`); undefined = absent. */
   before: unknown;
   after: unknown;
 }
@@ -26,6 +27,16 @@ function readable(root: unknown, path: string, v: unknown): unknown {
   const parent = getAtPath(root, path.replace(/\.[^.]+$/, ""));
   const b64 = last === "inlineCode" || (last === "value" && isObj(parent) && parent.encodingType === "BASE_64");
   return b64 ? decodeBase64Strict(v) ?? v : v;
+}
+
+/** A whole step without its empty fields, code and base64 SQL as text. */
+function readableStep(step: unknown): unknown {
+  const walk = (v: unknown, path: string): unknown => {
+    if (Array.isArray(v)) return v.map((x, i) => walk(x, `${path}[${i}]`));
+    if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, path ? `${path}.${k}` : k)]));
+    return readable(step, path, v);
+  };
+  return pruneEmpty(walk(step, ""));
 }
 
 function leafChanges(target: string, live: unknown, body: unknown, from: string, to: string): PlannedChange[] {
@@ -42,18 +53,32 @@ function leafChanges(target: string, live: unknown, body: unknown, from: string,
   });
 }
 
-/** Every field the plan changes, with its value before and after. */
+/** Every field the plan changes, with its value before and after; added, removed and moved steps are one entry each. */
 export function previewChanges(live: V2MethodResponse, plan: V2OverlayPlan): PlannedChange[] {
   if (!plan.structural) {
     return plan.targets.map((t) => ({ target: t.key, path: t.path, before: readable(live, t.path, getAtPath(live, t.path)), after: readable(plan.body, t.path, t.value) }));
   }
   const out: PlannedChange[] = [];
-  const { order, touched } = plan.structural;
+  const { order, touched, moved } = plan.structural;
+  const names = namedOrder(order);
+  (live.steps ?? []).forEach((s, i) => {
+    if (!order.includes(i + 1)) out.push({ target: `step ${i + 1}`, path: "steps", before: readableStep(s), after: undefined });
+  });
+  for (const n of moved) {
+    const at = order.indexOf(n);
+    // a move that keeps the order (after the step it already follows) changes nothing
+    if (!order.some((o, i) => o !== null && o < n !== i < at && o !== n)) continue;
+    out.push({ target: `step ${n}`, path: `steps[${at}]`, before: `position ${n}`, after: `position ${at + 1}` });
+  }
   for (const t of touched) {
     const step = /^steps\[(\d+)\]$/.exec(t);
     if (step) {
       const from = order[Number(step[1])];
-      if (from === null || from === undefined) continue; // a new step: named in `order`
+      if (from === undefined) continue;
+      if (from === null) {
+        out.push({ target: String(names[Number(step[1])]), path: t, before: undefined, after: readableStep(getAtPath(plan.body, t)) });
+        continue;
+      }
       out.push(...leafChanges(`step ${from}`, live, plan.body, `steps[${from - 1}]`, t));
       continue;
     }

@@ -71,7 +71,7 @@ export interface V2OverlayPlan {
    * compares the whole body, tolerating server-filled fields (ids, uuids,
    * types) only under `touched` (paths in `body`).
    */
-  structural?: { touched: string[]; order: Array<number | null> };
+  structural?: { touched: string[]; order: Array<number | null>; moved: number[] };
 }
 
 interface PlanOptions extends ParseOptions {
@@ -292,7 +292,7 @@ export function planV2Overlay(live: V2MethodResponse, overlay: unknown, opts: Pl
         if (at >= 0) touched.add(`steps[${at}]`);
       }
     }
-    plan.structural = { touched: [...touched], order: structural.order };
+    plan.structural = { touched: [...touched], order: structural.order, moved: structural.moved };
   }
   return plan;
 }

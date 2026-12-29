@@ -539,6 +539,37 @@ describe("dry-run preview (C9)", () => {
   });
 });
 
+describe("dry-run preview lists added, removed and moved steps", () => {
+  const steps = (live: V2MethodResponse, ops: unknown[]) =>
+    previewChanges(live, plan(live, ops)).filter((c) => /^(step \d+|new#\d+)$/.test(c.target));
+
+  test("added: the whole step after, with no before", () => {
+    const [c, ...rest] = steps(real(U), [{ op: "add-step", after: 1, step: echo }]);
+    expect(rest).toEqual([]);
+    expect(c).toMatchObject({ target: "new#1", path: "steps[1]", before: undefined, after: { serviceName: "Helpers.Legacy", methodName: "echo" } });
+  });
+
+  test("removed: the whole step before (base64 code as text), and later steps are not listed as moved", () => {
+    const live = real(B64_CC);
+    const out = steps(live, [{ op: "remove-step", step: 12 }]);
+    expect(out.map((c) => [c.target, c.path, c.after])).toEqual([["step 12", "steps", undefined]]);
+    expect((out[0]!.before as any).properties.customCode.inlineCode).toBe(decodeBase64Strict(live.steps![11]!.properties!.customCode!.inlineCode as string));
+  });
+
+  test("moved: the step the op names, its old and new position; an edit of it is listed too", () => {
+    expect(steps(real(U), [{ op: "move-step", step: 2, after: 3 }])).toEqual([{ target: "step 2", path: "steps[2]", before: "position 2", after: "position 3" }]);
+    const both = steps(real(U), [{ op: "move-step", step: 1, after: 3 }, { op: "update-step", step: 1, set: { sql: "select 42" } }]);
+    expect(both.map((c) => [c.target, c.path, c.after])).toEqual([
+      ["step 1", "steps[2]", "position 3"],
+      ["step 1", "steps[2].inputs[0].properties[0].value", "select 42"],
+    ]);
+  });
+
+  test("a move that keeps the order is not a change", () => {
+    expect(steps(real(U), [{ op: "move-step", step: 2, after: 1 }, { op: "set-output", key: "greet" }])).toEqual([]);
+  });
+});
+
 describe("update-step set.service points a step at another method (C17)", () => {
   // step 7: Helpers.Legacy/object.toString, input `object`, output response → similar_code_not_found_str
   const renamed = { id: 9, uuid: "new-api-uuid", automationUserInputs: [{ uuid: "new-in-uuid", produces: "object" }], automationAPIOutputs: [{ uuid: "new-out-uuid", consumes: "response" }] };

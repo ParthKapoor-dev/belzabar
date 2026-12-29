@@ -201,7 +201,12 @@ Flags:
                         outputKeysFilled, loopsCarried, droppedMappings}:
                         changes[{target, path, before, after}] is every field
                         the save would change (code and base64 SQL as text;
-                        before/after absent = the field is added/removed);
+                        before/after absent = the field is added/removed).
+                        An added step is one entry, target new#N, with the
+                        whole step in after; a removed step (target step N,
+                        its fetched position) has it in before; a moved step
+                        has "position N" before and after (steps that only
+                        shift because of it are not listed);
                         order is the new step order by fetched position, new
                         steps named new#1, new#2…; outputsToMethod[{step,
                         output}] are step outputs the method returns (their

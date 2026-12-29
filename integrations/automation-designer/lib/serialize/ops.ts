@@ -66,6 +66,8 @@ interface StructuralResult {
   /** Fetched positions removed / updated (for the L0 drift check). */
   removed: number[];
   updated: number[];
+  /** Fetched positions a move-step op names. */
+  moved: number[];
   /** New step order: fetched position, or null for a new step. */
   order: Array<number | null>;
 }
@@ -96,7 +98,7 @@ export function applyStructuralOps(
   ctx: { catalog: ServiceCatalog; p: Problems; parse: ParseOptions; lockedSteps: Set<number> },
 ): StructuralResult {
   const { p, catalog } = ctx;
-  const res: StructuralResult = { body, touched: [], applied: [], removed: [], updated: [], order: [] };
+  const res: StructuralResult = { body, touched: [], applied: [], removed: [], updated: [], moved: [], order: [] };
   if (!Array.isArray(ops)) {
     p.bad("ops", "must be an array of {op, …}");
     return res;
@@ -274,6 +276,7 @@ export function applyStructuralOps(
   }
   res.removed = [...removed];
   res.updated = [...updatedSet];
+  res.moved = [...moved];
   return res;
 }
 
