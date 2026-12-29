@@ -743,6 +743,10 @@ const command: CommandModule<ShowArgs, ShowData> = {
           ui.kv("Written by", `HTTP #${w.callIndex} ${w.label} (on ${w.on})`);
           continue;
         }
+        if (w.via !== "event") {
+          ui.kv("Written by", w.via === "code" ? `code: ${w.where} ${w.name} ${w.field}` : `${w.nodeId} ${w.event}`);
+          continue;
+        }
         ui.kv("Written by", `${w.component}#${w.nodeId} ${w.field}${w.form ? ` (form ${w.form})` : ""}`);
         for (const c of w.code) ui.text(c);
       }

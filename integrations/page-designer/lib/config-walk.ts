@@ -218,8 +218,9 @@ export function variableRefs(value: string): { reads: Set<string>; writes: Set<s
   return { reads, writes };
 }
 
+/** A handler target / trigger without its wrapper: `this.x.y`, `pageContext.x.y`, `{%x.y%}` → `x.y`. */
+export const unwrapTarget = (target: string) =>
+  target.trim().replace(/^(?:\{%|\$\{)\s*|\s*%?\}$/g, "").replace(/^(?:this|pageContext)\??\./, "");
+
 /** The variable a handler target / trigger names: `this.x`, `pageContext.x`, `{%x%}`, `x.y` → `x`. */
-export function baseVariable(target: string): string {
-  const t = target.trim().replace(/^(?:\{%|\$\{)\s*|\s*%?\}$/g, "");
-  return head(t.replace(/^(?:this|pageContext)\??\./, ""));
-}
+export const baseVariable = (target: string) => head(unwrapTarget(target));

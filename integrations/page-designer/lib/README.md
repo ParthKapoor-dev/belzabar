@@ -19,7 +19,7 @@ Everything the `wi-impl pd` commands share. Other packages may import any module
 | `config-walk.ts` | `walkConfig`: one walk over the whole raw config (every value with its owner and nearest node, every key, every event handler with the variable it fills); `variableRefs`: the variables a string reads and writes |
 | `draft-guard.ts` | Draft/published pairing through `referenceId` |
 | `edit.ts` | Write-pipeline helpers: `resolveWriteTarget`, `fetchFresh`, `fetchPublishedBaseline`, `gateValidation`, `versionDrift`, `requireConfirmation`, `logIntent`, `readJsonFile` |
-| `extract.ts` | Read views over a page: `show` sections, `searchNodes` (layout), `findInCode` (everything else in the config) and `findKeys`, `inputsOf` (an HTTP call's inputs), `varDetail` (with `writers`), `errorVariables`, `hostIdsOf`, `adIdsOf`, `childComponentNames` |
+| `extract.ts` | Read views over a page: `show` sections, `searchNodes` (layout), `findInCode` (everything else in the config) and `findKeys`, `inputsOf` (an HTTP call's inputs), `varDetail` (`writers` and `bindingReferences` from `buildVarGraph`), `errorVariables`, `hostIdsOf`, `adIdsOf`, `childComponentNames` |
 | `form-config.ts` | Form-builder configs (a generated variable an `exp-form-builder` binds with `[formConfig]`): `formConfigs` (variable, builder nodes, parsed `layoutConfig` trees), `targetVariable` |
 | `lock.ts` | `withLock` and the manual-lock record (`~/.wi-impl/pd-locks/<env>.json`) |
 | `page-dependencies.ts` | Entity resolution + phrase-key checks for `page-deps` / `translations` |

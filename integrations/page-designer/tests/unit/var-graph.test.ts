@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import show from "../../commands/show/index";
 import { variableRefs } from "../../lib/config-walk";
-import { findInCode, findKeys, searchNodes } from "../../lib/extract";
+import { errorVariables, findInCode, findKeys, searchNodes, varDetail } from "../../lib/extract";
 import { parsePage } from "../../lib/parser/index";
 import { buildVarGraph } from "../../lib/var-graph";
 import { cleanInner, page, run, startFakePd } from "./helpers/fake-pd";
@@ -105,6 +105,45 @@ describe("dead vs no known reader", () => {
         const copy = JSON.parse(real.rawConfigurationString) as { variables: Record<string, Array<{ name?: string }>> };
         for (const [k, list] of Object.entries(copy.variables)) copy.variables[k] = list.filter((e) => e.name !== name);
         expect(JSON.stringify(copy)).not.toMatch(new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`));
+      }
+    }
+  });
+});
+
+describe("--var-detail and --http agree with the graph", () => {
+  test("bindingReferences and writers of every binding form", () => {
+    expect(varDetail(p, "rows")!.bindingReferences).toEqual(["binding", "http-handler"]);
+    expect(varDetail(p, "loopRows")!.bindingReferences).toEqual(["binding"]);
+    expect(varDetail(p, "usedInCode")!.bindingReferences).toEqual(["code"]);
+    expect(varDetail(p, "loading")).toMatchObject({ bindingReferences: ["http-inProgress"], writers: [{ via: "http", callIndex: 1, on: "inProgress" }] });
+    expect(varDetail(p, "picked")!.writers).toEqual([{ via: "binding", nodeId: "field", event: "[(value)]" }]);
+    expect(varDetail(p, "unused")).toMatchObject({ bindingReferences: [] });
+    expect(varDetail(p, "unused")).not.toHaveProperty("writers");
+  });
+
+  test("a name stored with a stray space is still found", () => {
+    const spaced = parsePage(page(ID, cleanInner({
+      layout: { id: "__root", name: "div", props: { "[a]": "{% spaced%}", "[b]": "this.spaced" }, children: [] },
+      variables: { generated: [], userDefined: [v(" spaced")] },
+    })));
+    expect(buildVarGraph(spaced)[0]!.readByBindings.map((r) => r.prop)).toEqual(["[a]", "[b]"]);
+  });
+
+  test("on every real page", () => {
+    for (const id of REAL_FILES) {
+      const real = parsePage(loadReal(id));
+      for (const [i, e] of buildVarGraph(real).entries()) {
+        if (i % 12) continue; // each varDetail walks the whole config
+        const d = varDetail(real, e.name)!;
+        const used = e.readByBindings.length + e.readByCode.length + e.readByHttpTriggers.length + e.derivedDependents.length > 0;
+        expect([id, e.name, d.bindingReferences.some((r) => !r.startsWith("http-") || r === "http-trigger")]).toEqual([id, e.name, used || e.writtenByHttp.length > 0 && d.bindingReferences.includes("binding")]);
+        expect([id, e.name, !!d.writers]).toEqual([id, e.name, e.writtenByHttp.length + e.writtenByEvents.length + e.writtenByCode.length > 0]);
+        const calls = (test: (c: (typeof real.httpRequests)[number]) => boolean) => real.httpRequests.filter(test).map((c) => c.index);
+        const graph = (...on: string[]) => [...new Set(e.writtenByHttp.filter((w) => on.includes(w.on)).map((w) => w.callIndex))];
+        expect(calls((c) => c.successMappings.some((m) => m.variable.split(/[.[]/)[0] === e.name))).toEqual(graph("success", "data"));
+        expect(calls((c) => errorVariables(c).includes(e.name))).toEqual(graph("error"));
+        expect(calls((c) => c.inProgressVar === e.name)).toEqual(graph("inProgress"));
+        expect(calls((c) => c.triggers.includes(e.name))).toEqual([...new Set(e.readByHttpTriggers.map((t) => t.callIndex))]);
       }
     }
   });

@@ -21,6 +21,12 @@ function stripBindingWrapper(expr: string | null | undefined): string | null {
   return match?.[1] ?? null;
 }
 
+/** The name a handler target or trigger refers to: `{%x%}`, `this.x`, `pageContext.x`, `${this.x}` → `x`. */
+function targetName(target: string): string {
+  const inner = stripBindingWrapper(target) ?? target.match(/^\s*\$\{(.+)\}\s*$/)?.[1] ?? target;
+  return inner.trim().replace(/^(?:this|pageContext)\??\./, "");
+}
+
 function parseOne(
   item: RawHttpRequestItem,
   index: number,
@@ -48,10 +54,15 @@ function parseOne(
     for (const entry of item.handler!.success!) {
       if (Array.isArray(entry) && entry.length >= 2) {
         const [target, expr] = entry as [string, string];
-        const varName = stripBindingWrapper(target) ?? target;
-        successMappings.push({ variable: varName, expression: expr });
+        successMappings.push({ variable: typeof target === "string" ? targetName(target) : target, expression: expr });
       }
     }
+  }
+  // Newer calls assign the response in `handler.data`: "{%x%} = $event?.['key']".
+  const data = (item.handler as { data?: unknown } | undefined)?.data;
+  for (const entry of Array.isArray(data) ? data : [data]) {
+    const assign = typeof entry === "string" ? entry.match(/^\s*(\{%[^%]+%\}|[\w$.]+)\s*=(?![=>])\s*([\s\S]*)$/) : null;
+    if (assign) successMappings.push({ variable: targetName(assign[1]!), expression: assign[2]! });
   }
 
   const eventMeta = sc?.eventMeta ?? null;
@@ -66,13 +77,13 @@ function parseOne(
     method: item.request?.method ?? null,
     url: url ?? null,
     triggers: Array.isArray(item.trigger)
-      ? item.trigger.map((t) => t.replace(/^this\./, ""))
+      ? item.trigger.map(targetName)
       : [],
     triggerFilter: item.triggerFilter ?? null,
     inputBindings,
     successMappings,
     errorHandler: Array.isArray(item.handler?.error) ? item.handler!.error! : [],
-    inProgressVar: stripBindingWrapper(item.handler?.inProgress),
+    inProgressVar: item.handler?.inProgress ? targetName(item.handler.inProgress) : null,
     responseTransformSpec: item.responseTransformSpec ?? null,
     hasEventMeta: eventMeta !== null && eventMeta !== undefined,
     eventMetaEmpty: eventMeta !== null && eventMeta !== undefined && Object.keys(eventMeta).length === 0,

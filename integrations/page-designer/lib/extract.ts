@@ -2,9 +2,10 @@
 // the recursive analyzer.
 
 import { isObj } from "@belzabar/core";
-import { walkConfig, type ConfigArea, type EventHandler } from "./config-walk";
+import { baseVariable, walkConfig, type ConfigArea, type EventHandler } from "./config-walk";
 import { formConfigs, targetVariable } from "./form-config";
 import { walkParsed } from "./parser/nodes";
+import { buildVarGraph, type VarGraphEntry } from "./var-graph";
 import type { HydratedPage, ParsedNode, PageHttpRequest, RawPageResponse } from "./types/common";
 
 // -------- AD methods / child components -----------------------------------
@@ -172,6 +173,12 @@ export interface VarDetail {
   spec: string | null;
   filterFn: string | null;
   sideEffect: boolean | null;
+  /**
+   * Where the page uses it, as `--var-graph` sees it: http-trigger, binding,
+   * code (event handler, request or variable code), derived (in a `from` list),
+   * http-handler, http-error-handler, http-<slot> (inProgress, isFetching…);
+   * form-builder for a form config.
+   */
   bindingReferences: string[];
   /** form-config: the exp-form-builder nodes that render it. */
   builderNodeIds?: string[];
@@ -186,23 +193,39 @@ export interface VarDetail {
 
 type VarWriter =
   | ({ via: "event" } & Omit<EventHandler, "variable">)
-  | { via: "http"; callIndex: number; label: string; callId?: string; on: "success" | "error" | "inProgress" };
+  | { via: "http"; callIndex: number; label: string; callId?: string; on: string }
+  /** A two-way `[(value)]` binding. */
+  | { via: "binding"; nodeId: string; event: string; form?: string }
+  /** Code that assigns it (`pageContext.x = …`): in an event handler (where: event, name: the node id, field: the event) or elsewhere. */
+  | { via: "code"; where: string; name: string; field: string; form?: string };
 
-function varWriters(page: HydratedPage, name: string): VarWriter[] {
+function varWriters(page: HydratedPage, entry: VarGraphEntry): VarWriter[] {
   const out: VarWriter[] = [];
-  for (const { variable, ...h } of walkConfig(page).handlers) if (variable === name) out.push({ via: "event", ...h });
-  for (const c of page.httpRequests) {
-    const base = { via: "http" as const, callIndex: c.index, label: c.label.trim(), ...(c.callId ? { callId: c.callId } : {}) };
-    if (c.successMappings.some((m) => m.variable === name)) out.push({ ...base, on: "success" });
-    if (errorVariables(c).includes(name)) out.push({ ...base, on: "error" });
-    if (c.inProgressVar === name) out.push({ ...base, on: "inProgress" });
+  const targets = new Set<string>();
+  for (const { variable, ...h } of walkConfig(page).handlers) {
+    if (variable === null || (variable !== entry.name.trim() && baseVariable(variable) !== entry.name)) continue;
+    targets.add(`${h.nodeId} ${h.event}`);
+    out.push({ via: "event", ...h });
   }
+  for (const c of page.httpRequests) {
+    for (const on of new Set(entry.writtenByHttp.filter((w) => w.callIndex === c.index).map((w) => w.on))) {
+      out.push({ via: "http", callIndex: c.index, label: c.label.trim(), ...(c.callId ? { callId: c.callId } : {}), on });
+    }
+  }
+  for (const { nodeId, event, form } of entry.writtenByEvents) {
+    if (targets.has(`${nodeId} ${event}`)) continue;
+    const inForm = form ? { form } : {};
+    out.push(event.startsWith("[(") ? { via: "binding", nodeId, event, ...inForm } : { via: "code", where: "event", name: nodeId, field: event, ...inForm });
+  }
+  for (const w of entry.writtenByCode) out.push({ via: "code", ...w });
   return out;
 }
 
-function withWriters(page: HydratedPage, d: VarDetail): VarDetail {
-  const writers = varWriters(page, d.name);
-  return writers.length ? { ...d, writers } : d;
+/** `bindingReferences` and `writers`, from the same graph as `--var-graph`. */
+function withRefs(page: HydratedPage, d: VarDetail): VarDetail {
+  const entry = buildVarGraph(page, d.name).find((e) => e.name === d.name)!;
+  const writers = varWriters(page, entry);
+  return { ...d, bindingReferences: [...d.bindingReferences, ...bindingLocations(page, entry)], ...(writers.length ? { writers } : {}) };
 }
 
 type GeneratedEntry = Record<string, unknown> & { name: string };
@@ -219,22 +242,25 @@ function generatedVariables(page: HydratedPage): Array<{ index: number; entry: G
   return out;
 }
 
-function bindingLocations(page: HydratedPage, name: string): string[] {
+function bindingLocations(page: HydratedPage, entry: VarGraphEntry): string[] {
   const out: string[] = [];
-  const text = page.rawConfigurationString;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if (page.httpRequests.some((c) => c.triggers.includes(name))) out.push("http-trigger");
-  if (new RegExp(`\\{%\\s*${escaped}(?:[.[\\s][^%]*)?%\\}`).test(text)) out.push("binding");
-  if (page.httpRequests.some((c) => c.successMappings.some((m) => m.variable === name))) out.push("http-handler");
-  if (page.httpRequests.some((c) => errorVariables(c).includes(name))) out.push("http-error-handler");
-  if (page.httpRequests.some((c) => c.inProgressVar === name)) out.push("http-inProgress");
+  const escaped = entry.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (entry.readByHttpTriggers.length) out.push("http-trigger");
+  if (entry.readByBindings.length || new RegExp(`\\{%\\s*${escaped}(?:[.[\\s][^%]*)?%\\}`).test(page.rawConfigurationString)) out.push("binding");
+  if (entry.readByCode.length) out.push("code");
+  if (entry.derivedDependents.length) out.push("derived");
+  const slots: Record<string, string> = { success: "http-handler", data: "http-handler", error: "http-error-handler" };
+  for (const { on } of entry.writtenByHttp) {
+    const slot = slots[on] ?? `http-${on}`;
+    if (!out.includes(slot)) out.push(slot);
+  }
   return out;
 }
 
 export function varDetail(page: HydratedPage, name: string): VarDetail | null {
   const v = page.variables.find((x) => x.name === name);
   if (v) {
-    return withWriters(page, {
+    return withRefs(page, {
       kind: "user-defined",
       name: v.name,
       type: v.type,
@@ -243,12 +269,12 @@ export function varDetail(page: HydratedPage, name: string): VarDetail | null {
       spec: null,
       filterFn: null,
       sideEffect: null,
-      bindingReferences: bindingLocations(page, name),
+      bindingReferences: [],
     });
   }
   const d = page.derived.find((x) => x.name === name);
   if (d) {
-    return withWriters(page, {
+    return withRefs(page, {
       kind: "derived",
       name: d.name,
       type: null,
@@ -257,12 +283,12 @@ export function varDetail(page: HydratedPage, name: string): VarDetail | null {
       spec: d.spec,
       filterFn: d.filterFn,
       sideEffect: d.sideEffect,
-      bindingReferences: bindingLocations(page, name),
+      bindingReferences: [],
     });
   }
   const f = formConfigs(page).find((x) => x.variable === name);
   if (f) {
-    return {
+    return withRefs(page, {
       kind: "form-config",
       name,
       type: f.type,
@@ -273,12 +299,12 @@ export function varDetail(page: HydratedPage, name: string): VarDetail | null {
       sideEffect: null,
       bindingReferences: f.builderNodeIds.length ? ["form-builder"] : [],
       builderNodeIds: f.builderNodeIds,
-    };
+    });
   }
   const g = generatedVariables(page).find((x) => x.entry.name === name)?.entry;
   if (g) {
     const str = (x: unknown) => (typeof x === "string" ? x : null);
-    return withWriters(page, {
+    return withRefs(page, {
       kind: "generated",
       name,
       type: str(g.type),
@@ -287,7 +313,7 @@ export function varDetail(page: HydratedPage, name: string): VarDetail | null {
       spec: str(g.spec),
       filterFn: str(g.filterFn),
       sideEffect: typeof g.sideEffect === "boolean" ? g.sideEffect : null,
-      bindingReferences: bindingLocations(page, name),
+      bindingReferences: [],
     });
   }
   return null;

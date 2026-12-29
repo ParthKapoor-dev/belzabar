@@ -41,7 +41,7 @@ Flags:
                       derived: name, from, sideEffect.
   --http              Show all HTTP service calls. Rows: index, label, callId,
                       adId, triggers, outputs (variables the success handler
-                      writes), errorOutputs (variables the error handler
+                      or handler.data writes), errorOutputs (variables the error handler
                       writes: where a failed call's error lands).
   --fields <a,b,…>    Pick the --vars / --http row fields (full values):
                       vars   name,type,initialValue,from,spec,filterFn,sideEffect
@@ -129,9 +129,15 @@ Flags:
                       lists what fills it: event handlers (via: event,
                       nodeId, component, event, field, target, code: a
                       derived `return []` stub is often filled by a button's
-                      handler) and HTTP calls (via: http, callIndex, label,
-                      callId, on: success|error|inProgress). Omitted when
-                      nothing writes it.
+                      handler), HTTP calls (via: http, callIndex, label,
+                      callId, on: success|data|error|inProgress|…), two-way
+                      [(value)] bindings (via: binding, nodeId, event) and
+                      code that assigns it (via: code, where, name, field).
+                      Omitted when nothing writes it. bindingReferences says
+                      where the page uses it, from the same graph as
+                      --var-graph (which lists each place): http-trigger,
+                      binding, code, derived, http-handler,
+                      http-error-handler, http-inProgress, form-builder.
 
 Form builders: an exp-form-builder node keeps its whole form (fields, their
 node trees, handlers, [(value)] bindings) in a generated variable named by

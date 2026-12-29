@@ -36,6 +36,18 @@ describe("parseHttpRequests", () => {
     expect(call!.triggers).toEqual(["onInit"]);
   });
 
+  test("`this.x` / `pageContext.x` / `${…}` targets and triggers become the bare name", () => {
+    const handler = { success: [["this.a", "e1"], ["pageContext.b", "e2"], ["{%c.d%}", "e3"]], data: ["{%f%} = $event?.['k']"], error: [], inProgress: "pageContext.busy" };
+    const item = buildItem({ handler: handler as unknown as RawHttpRequestItem["handler"], trigger: ["pageContext.go", "${this.now}", "plain"] });
+    const read = (i: RawHttpRequestItem) => parseHttpRequests({ httpRequests: { userDefined: [i] } })[0]!;
+    expect(read(item).successMappings).toEqual([
+      { variable: "a", expression: "e1" }, { variable: "b", expression: "e2" }, { variable: "c.d", expression: "e3" }, { variable: "f", expression: "$event?.['k']" },
+    ]);
+    expect(read(item)).toMatchObject({ inProgressVar: "busy", triggers: ["go", "now", "plain"] });
+    expect(read(buildItem({ handler: { success: [], error: [], inProgress: "this.busy" } })).inProgressVar).toBe("busy");
+    expect(read(buildItem({ handler: { success: [], error: [], inProgress: "" } })).inProgressVar).toBeNull();
+  });
+
   test("extracts AD method id from URL", () => {
     const config: RawConfiguration = { httpRequests: { userDefined: [buildItem()] } };
     const [call] = parseHttpRequests(config);
