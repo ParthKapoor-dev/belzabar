@@ -9,7 +9,7 @@
 // `automationApiId`; PD httpRequests by `/chain/execute/<chainUuid>`.
 //
 // Scope (cheap by default, honest about coverage):
-//   - Every method in the method index (schema 3) is matched on its indexed
+//   - Every method in the method index (schema 4) is matched on its indexed
 //     `calls` refs — instant, env-wide.
 //   - Steps the listing only identifies by numeric `automationId` ("opaque")
 //     need the method's V2 body. Those are read (and cached per

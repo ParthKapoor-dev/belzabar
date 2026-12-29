@@ -13,6 +13,7 @@
 // Works on V1 and V2 parses; every behaviour field (entry condition, loop,
 // exit-on-failure, conditional exit, async, account) comes from ParsedStep.
 
+import { isServiceApiRecord } from "./parser/v1";
 import { decodeBase64Strict } from "./base64";
 import { abbreviate, htmlToText, oneLine } from "./compact";
 import type { HydratedMethod, MethodField, MethodOutput, ParsedStep, StepInput } from "./types/common";
@@ -205,7 +206,7 @@ export function isBuiltIn(method: HydratedMethod): boolean {
   if (method.parsedSteps.length > 0) return false;
   const raw = isObj(method.raw) ? method.raw : {};
   const service = isObj(raw.metadata) && isObj(raw.metadata.service) ? raw.metadata.service : {};
-  return method.state === "PUBLISHED" || service.systemService === true || raw.sourceRefType === "AD_CORE";
+  return method.state === "PUBLISHED" || isServiceApiRecord(raw) || service.systemService === true || raw.sourceRefType === "AD_CORE";
 }
 
 /** What every `ad show` view says about a method without steps; undefined when it has some. */

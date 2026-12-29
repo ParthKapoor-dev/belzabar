@@ -8,8 +8,8 @@ import showCommand from "../../commands/show/index";
 import showCodeCommand from "../../commands/show-code/index";
 import { adApi } from "../../lib/api/index";
 import { CacheManager } from "../../lib/cache";
-import { categoryResolverFor } from "../../lib/method-finder";
-import { compactMethod, compactStepLine, stepGates, storedSummaryOf, storyMarkdown } from "../../lib/method-view";
+import { categoryResolverFor, normalizeMethodRecord } from "../../lib/method-finder";
+import { compactMethod, compactStepLine, stepGates, steplessNote, storedSummaryOf, storyMarkdown } from "../../lib/method-view";
 import { parseV1Method } from "../../lib/parser/v1";
 import { parseV2Method } from "../../lib/parser/v2";
 import type { V2MethodResponse } from "../../lib/types/v2-wire";
@@ -158,6 +158,58 @@ describe("D5: shapes do not depend on the method", () => {
     expect(((await show(builtIn(), ["--story"])).envelope?.data as any).markdown).toContain("built-in service method");
     // an empty user draft is not a built-in
     expect(((await show(parsed({ steps: [] }), [])).envelope?.data as any).note).toBe("No steps yet: this draft does nothing.");
+  });
+});
+
+describe("a service's own method (an API record, no chain)", () => {
+  const ID = "0b121a87-64ce-45a4-95d6-1e8a8d88f853";
+  const record = (over: Record<string, unknown> = {}) => ({
+    id: 50, uuid: ID, uri: "listEvents", label: "List Events", aliasName: "List Events", state: "PUBLISHED", referenceId: "4".repeat(32),
+    automationSystem: { id: 12, name: "caldav" },
+    automationUserInputs: [{ label: "File Name", produces: "filename", optional: false, dataType: "STRING", uiRepresentation: "CUSTOM" }],
+    automationAPIOutputs: [{ displayName: "Etag", consumes: "result[].etag", dataType: "STRING" }],
+    ...over,
+  });
+  const v2Body = { inputs: [{ key: "filename", name: "File Name", type: "CUSTOM", required: true }], outputs: [{ name: "Etag", type: "STRING" }], variables: [], steps: [] };
+
+  for (const state of ["PUBLISHED", "DRAFT"]) {
+    test(`every view names it, shows its contract and says built-in (${state})`, async () => {
+      using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } }, activeEnv: "t-dev" });
+      using _ff = fakeFetch({
+        [`GET /rest/api/automation/chain/v2/${ID}*`]: v2Body,
+        [`GET /rest/api/automation/chain/${ID}*`]: record({ state }),
+        "GET /rest/api/automation/*": [],
+      }).install();
+      const view = async (...flags: string[]) => {
+        const { envelope } = await runCommand(showCommand, [ID, ...flags], { env: "t-dev" });
+        expect(envelope?.error ?? null).toBeNull();
+        return envelope!.data as any;
+      };
+      for (const plain of [await view(), await view(), await view("--v2")]) {
+        expect(plain.source).toBe("fresh");
+        expect(plain.summary).toMatchObject({ name: "listEvents", category: "caldav", state, uuid: ID, inputCount: 1, outputCount: 1 });
+        expect(plain.inputs).toEqual([expect.objectContaining({ code: "filename", type: "CUSTOM", required: true })]);
+        expect(plain.outputs[0].code).toBe("Etag");
+        expect(plain.note).toContain("built-in service method");
+      }
+      expect(await view("--compact")).toMatchObject({ name: "listEvents", category: "caldav", state, uuid: ID, in: "filename:CUSTOM*", out: "Etag:STRING", note: expect.stringContaining("built-in service method") });
+      expect((await view("--story")).markdown).toMatch(/## listEvents[\s\S]*built-in service method[\s\S]*caldav[\s\S]*filename/);
+    });
+  }
+
+  test("a write still refuses it: its V2 state stays unknown", async () => {
+    using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } }, activeEnv: "t-dev" });
+    using _ff = fakeFetch({ [`GET /rest/api/automation/chain/v2/${ID}*`]: v2Body, [`GET /rest/api/automation/chain/${ID}*`]: record({ state: "DRAFT" }) }).install();
+    expect((await adApi.fetchMethod(ID, "v2")).state).toBe("UNKNOWN");
+  });
+
+  test("an empty AD draft's V1 record is not one", () => {
+    const m = parseV1Method({ uuid: "a".repeat(32), state: "DRAFT", jsonDefinition: JSON.stringify({ name: "x", services: [], inputs: [] }) } as never);
+    expect(steplessNote(m)).toBe("No steps yet: this draft does nothing.");
+  });
+
+  test("ad find lists it by name", () => {
+    expect(normalizeMethodRecord(record({ aliasName: undefined }), { uuid: "c", name: "caldav" })).toMatchObject({ uuid: ID, methodName: "listEvents", referenceId: "4".repeat(32) });
   });
 });
 

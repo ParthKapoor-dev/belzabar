@@ -15,7 +15,7 @@ const PARTIAL_INDEX_TTL_MS = 15 * 60 * 1000;
  * `ad callers`. 3: `scope`, and methods with an internal scope are listed at all
  * (`currentCategoryUuid`). A cached index of an older schema is rebuilt.
  */
-export const METHOD_FINDER_SCHEMA = 3;
+export const METHOD_FINDER_SCHEMA = 4;
 /** Per-method text kept in the index (summary / description), to bound its size. */
 const TEXT_CAP = 400;
 
@@ -236,7 +236,7 @@ export interface MethodFinderMethod {
 }
 
 export interface MethodFinderIndex {
-  /** Absent = schema 1. */
+  /** Absent = schema 1. Schema 4: built-in methods without a chain carry their name (`uri`). */
   schemaVersion?: number;
   env: string;
   /** When the listing started; wi-impl writes marked after it are re-read (absent in older caches). */
@@ -392,7 +392,8 @@ export function normalizeMethodRecord(
   const uuid = raw.uuid;
   if (!uuid) return null;
 
-  const fallbackName = raw.aliasName || raw.name || raw.referenceId || uuid;
+  // A service's own method (no chain) has no definition: its `uri` is the name steps store.
+  const fallbackName = (raw.jsonDefinition ? "" : strOrNull(record.uri)) || raw.aliasName || raw.name || raw.referenceId || uuid;
   const state = (raw.automationState || raw.state || "UNKNOWN").toUpperCase();
   // AD URLs need the DRAFT uuid so the path opens an editable method; a
   // published row's `referenceId` points at the linked draft, if any.

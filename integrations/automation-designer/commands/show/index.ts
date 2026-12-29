@@ -40,6 +40,7 @@ import type {
 } from "../../lib/types/common";
 import type { V1RawMethodResponse } from "../../lib/types/v1-wire";
 import type { V2MethodResponse } from "../../lib/types/v2-wire";
+import { isServiceApiRecord } from "../../lib/parser/v1";
 import { assertNotKnownDeleted, fetchMethodChecked, fetchViewMethod, followApiUuid, methodOfApiUuid } from "../../lib/view-fetch";
 import { assertEnvsAlone, fanOut, isFanOut, parseEnvsFlag, presentFanOut, type FanOutData } from "../../lib/fan-out";
 
@@ -613,6 +614,7 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
       const uuid = target.uuid;
       const cached = await CacheManager.loadSwr(uuid);
       let m = cached?.data ?? null;
+      if (m && isServiceApiRecord(m.raw)) m = null; // no version to check a cached copy against
       source = cached?.stale ? "stale" : "cache";
 
       // A cached copy is only served when the server still has its version (D2):

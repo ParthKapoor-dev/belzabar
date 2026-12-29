@@ -38,7 +38,7 @@ it stays the old name, which it still reserves in the category, and
 changes an alias). `migrate run` does not carry an alias to the target env.
 `summary.deprecated: true` (flags "deprecated" in --compact / --story) marks
 a deprecated method.
-A method with no steps (a built-in service) shows its inputs and outputs
+A method with no steps (a built-in service method) shows its inputs and outputs
 without flags; every view says so in a `note` (--story: in Approach).
 The automation-API uuid of a method (automationAPIId in steps, apiUuid in
 `ad find`) shows the method itself, with a warning naming its uuid; other

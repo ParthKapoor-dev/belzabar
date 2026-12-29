@@ -9,9 +9,45 @@ import type {
   MethodState,
   ParsedStep,
 } from "../types/common";
-import { strOrNull } from "@belzabar/core";
+import { asObj, isObj, strOrNull } from "@belzabar/core";
 import { parseV1Step } from "./steps/v1";
 import type { ParseOptions } from "./steps/classify";
+
+/**
+ * True for the record of a method a service implements itself (db_service's select): the
+ * chain route answers its automation-API record, with no jsonDefinition and no chain. A
+ * method made in AD, an empty draft included, always has a jsonDefinition.
+ */
+export function isServiceApiRecord(raw: unknown): boolean {
+  return isObj(raw) && raw.jsonDefinition == null && isObj(raw.automationSystem) && raw.serviceChainId == null;
+}
+
+/** The name, category and contract such a record carries, spelled as the V2 body spells them. */
+function serviceApiFields(raw: Record<string, unknown>): Pick<HydratedMethod, "name" | "summary" | "storedSummary" | "aliasName" | "category" | "inputs" | "outputs"> {
+  const system = asObj(raw.automationSystem) ?? {};
+  const label = strOrNull(raw.label) ?? "";
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
+  return {
+    name: strOrNull(raw.uri) ?? (label || "Unknown"),
+    summary: label || "(No description)",
+    storedSummary: label,
+    aliasName: undefined, // the record's is the label, not a former name
+    category: { id: system.id as number, name: strOrNull(system.name) ?? "" },
+    inputs: list(raw.automationUserInputs).map((i) => ({
+      code: strOrNull(i.produces) ?? strOrNull(i.label) ?? "",
+      displayName: strOrNull(i.label) ?? undefined,
+      type: strOrNull(i.uiRepresentation) ?? strOrNull(i.dataType) ?? "STRING",
+      required: i.optional === false,
+      raw: i,
+    })) as MethodField[],
+    outputs: list(raw.automationAPIOutputs).map((o) => ({
+      code: strOrNull(o.displayName) ?? strOrNull(o.consumes) ?? "",
+      displayName: strOrNull(o.displayName) ?? undefined,
+      type: strOrNull(o.dataType) ?? undefined,
+      raw: o,
+    })) as MethodOutput[],
+  };
+}
 
 /**
  * `opts.resolveService` / `opts.env` classify EXISTING_SERVICE steps by the
@@ -79,6 +115,7 @@ export function parseV1Method(raw: V1RawMethodResponse, opts?: ParseOptions): Hy
 
     raw,
     parseWarnings: warnings,
+    ...(isServiceApiRecord(raw) ? serviceApiFields(raw) : {}),
   };
 }
 

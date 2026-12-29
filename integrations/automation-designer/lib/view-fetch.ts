@@ -5,6 +5,7 @@ import { CliError, currentCacheEnv, isObj } from "@belzabar/core";
 import { adApi } from "./api/index";
 import * as v2 from "./api/v2";
 import { isMethodGone, markMethodGone } from "./method-finder";
+import { isServiceApiRecord } from "./parser/v1";
 import type { HydratedMethod } from "./types/common";
 import type { V2Step } from "./types/v2-wire";
 import { applyLegacyLoops, legacyLoopShowWarning } from "./v1-only";
@@ -16,7 +17,7 @@ import { applyLegacyLoops, legacyLoopShowWarning } from "./v1-only";
  */
 export async function fetchViewMethod(uuid: string, warn: (m: string) => void): Promise<HydratedMethod> {
   try {
-    const method = await adApi.fetchMethod(uuid, "v2");
+    const method = await fetchV2Named(uuid);
     // K1: a loop the older editor stored only in V1 is invisible on V2; mark it from a V1 read.
     const loops = await applyLegacyLoops(method, method.parsedSteps.map((s) => s.raw as V2Step));
     if (loops.length > 0) warn(legacyLoopShowWarning(loops));
@@ -26,6 +27,20 @@ export async function fetchViewMethod(uuid: string, warn: (m: string) => void): 
     warn(`V2 read failed (${(err as Error).message}); showing the V1 parse, whose input names are UI labels, not save keys.`);
     return adApi.fetchMethod(uuid, "v1");
   }
+}
+
+/**
+ * A V2 read for a view. The V2 body of a service's own method (no chain) names nothing, so
+ * its name, category, state and uuid come from the V1 record. Views only: a write still
+ * sees an unknown state there and refuses.
+ */
+async function fetchV2Named(uuid: string): Promise<HydratedMethod> {
+  const method = await adApi.fetchMethod(uuid, "v2");
+  if (method.uuid || method.state !== "UNKNOWN") return method;
+  const record = await adApi.fetchMethod(uuid, "v1").catch(() => null);
+  if (!record || !isServiceApiRecord(record.raw)) return method;
+  const { name, summary, storedSummary, category, state, referenceId, version, raw } = record;
+  return { ...method, uuid: record.uuid, name, summary, storedSummary, category, state, referenceId, version, raw, parseWarnings: [] };
 }
 
 /** The method uuid an AD_API_UUID refusal names, if `err` is one. */
@@ -61,7 +76,7 @@ function deletedError(uuid: string): CliError {
  * the server cannot convert) are ignored.
  */
 export async function fetchMethodChecked(uuid: string, version: "v1" | "v2"): Promise<HydratedMethod> {
-  if (version === "v2") return adApi.fetchMethod(uuid, "v2");
+  if (version === "v2") return fetchV2Named(uuid);
   const [method, probe] = await Promise.all([
     adApi.fetchMethod(uuid, "v1"),
     v2.fetchRawMethod(uuid).then(
