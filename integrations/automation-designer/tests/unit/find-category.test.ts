@@ -6,7 +6,10 @@ import { fakeFetch, fixture, respond, runCommand, withTempEnvConfig } from "@bel
 import findCommand from "../../commands/find/index";
 import categoriesCommand from "../../commands/categories/index";
 import * as v2 from "../../lib/api/v2";
-import { addMethodToIndex } from "../../lib/method-finder";
+import servicesCommand from "../../commands/services/index";
+import { addMethodToIndex, dropMethodIndex, loadOrBuildMethodFinderIndex, type MethodFinderIndex } from "../../lib/method-finder";
+import { finderIndexStore } from "@belzabar/core";
+import { METHOD_FINDER_INDEX } from "@belzabar/core/platform";
 
 const FIX = `${import.meta.dir}/../fixtures`;
 const CAT = "4423ad307059bc3fc6859804c9bd12e0"; // "Example services"
@@ -30,6 +33,59 @@ function routes() {
     [`GET /rest/api/automation/chain/v2/${GONE}*`]: respond({ text: "" }),
   };
 }
+
+/** The live server: a listing that does not say which category the caller is in omits every scoped method. */
+function scopedListing(req: Request) {
+  const row = (uuid: string, name: string, scope: string, automationState = "PUBLISHED") =>
+    ({ uuid, aliasName: name, automationState, scope, automationApiUuid: `${uuid.slice(0, 31)}f`, jsonDefinition: JSON.stringify({ name, services: [] }) });
+  const all = [
+    row("1".repeat(32), "open.one", "UNRESTRICTED"),
+    row("2".repeat(32), "inner.all", "INTERNAL_ALL_SERVICE"),
+    row("3".repeat(32), "inner.own", "INTERNAL_SERVICE", "DRAFT"),
+  ];
+  const from = new URL(req.url).searchParams.get("currentCategoryUuid");
+  return respond({ json: { methodList: all.filter((m) => m.scope === "UNRESTRICTED" || from === OTHER) } });
+}
+
+describe("methods with an internal scope", () => {
+  const scoped = () => ({
+    ...routes(),
+    [`GET /rest/api/automation/methods?categoryUuid=${OTHER}*`]: scopedListing,
+    "GET /rest/api/automation-systems/Schools/automation-apis": respond({ json: [{ uri: "open.one", uuid: "a".repeat(32), serviceChainId: 5, state: "PUBLISHED" }] }),
+  });
+
+  test("find lists them (drafts too) and says their scope", async () => {
+    using _cfg = withTempEnvConfig(ENVS);
+    using _ff = fakeFetch(scoped()).install();
+    const r = await runCommand(findCommand, ["--exact", "inner.all", "inner.own", "open.one", "--refresh"], { env: "t-dev" });
+    const results = (r.envelope?.data as any).results;
+    expect(results.map((x: any) => x.found)).toEqual([true, true, true]);
+    expect(results.map((x: any) => x.methods[0].scope)).toEqual(["INTERNAL_ALL_SERVICE", "INTERNAL_SERVICE", undefined]);
+    const s = (await runCommand(findCommand, ["inner.all"], { env: "t-dev" })).envelope?.data as any;
+    expect(s.matches[0]).toMatchObject({ name: "inner.all", scope: "INTERNAL_ALL_SERVICE" });
+  });
+
+  test("an index from before they were listed is rebuilt, not reused", async () => {
+    using _cfg = withTempEnvConfig(ENVS);
+    using _ff = fakeFetch(scoped()).install();
+    const { index } = await loadOrBuildMethodFinderIndex({ refresh: true });
+    await finderIndexStore<MethodFinderIndex>(METHOD_FINDER_INDEX).save({ ...index, schemaVersion: 2, methods: [] });
+    const r = await runCommand(findCommand, ["--exact", "inner.all"], { env: "t-dev" });
+    expect((r.envelope?.data as any).results[0].found).toBe(true);
+  });
+
+  test("ad services <category> adds the published ones from the index; without an index it says they are missing", async () => {
+    using _cfg = withTempEnvConfig(ENVS);
+    using _ff = fakeFetch(scoped()).install();
+    await dropMethodIndex("t-dev");
+    const before = await runCommand(servicesCommand, ["Schools"], { env: "t-dev" });
+    expect((before.envelope?.data as any).total).toBe(1);
+    expect(JSON.stringify(before.envelope?.meta.warnings)).toContain("internal scope");
+    await loadOrBuildMethodFinderIndex({ refresh: true });
+    const after = (await runCommand(servicesCommand, ["Schools"], { env: "t-dev" })).envelope?.data as any;
+    expect(after.methods.map((m: any) => [m.method, m.scope])).toEqual([["inner.all", "INTERNAL_ALL_SERVICE"], ["open.one", undefined]]);
+  });
+});
 
 describe("ad find --category", () => {
   test("without a query lists the category's methods (name prefix, id or uuid)", async () => {

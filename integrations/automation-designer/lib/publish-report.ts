@@ -14,7 +14,7 @@
 import { isObj, str } from "@belzabar/core";
 import { fetchRawMethod } from "./api/v2";
 import { findAdCallers, resolveCallTarget, stepCallsTarget, stepRefsOf } from "./callers";
-import { loadDirtyMethods, loadOrBuildMethodFinderIndex, METHOD_FINDER_SCHEMA } from "./method-finder";
+import { loadDirtyMethods, loadOrBuildMethodFinderIndex } from "./method-finder";
 import { fetchSuite } from "./test-cases/suite";
 
 // ── test suite ────────────────────────────────────────────────────────────
@@ -112,7 +112,7 @@ export interface RemovedInputCallers {
  */
 export async function findRemovedInputCallers(draftUuid: string, removed: string[]): Promise<RemovedInputCallers> {
   const target = await resolveCallTarget(draftUuid);
-  const { index } = await loadOrBuildMethodFinderIndex({ refresh: false, minSchema: METHOD_FINDER_SCHEMA });
+  const { index } = await loadOrBuildMethodFinderIndex({ refresh: false });
   const dirty = await loadDirtyMethods(index);
   const deep = new Set([target.category].filter(Boolean).map((c) => c.toLowerCase()));
   const found = await findAdCallers(index, target, { deep, dirty });

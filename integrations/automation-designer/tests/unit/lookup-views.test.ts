@@ -199,7 +199,7 @@ describe("method index schema 2 + find --describe", () => {
     using ff = fakeFetch(routes()).install();
     await loadOrBuildMethodFinderIndex({ refresh: true });
     const before = ff.requests.length;
-    await loadOrBuildMethodFinderIndex({ refresh: false, minSchema: METHOD_FINDER_SCHEMA });
+    await loadOrBuildMethodFinderIndex({ refresh: false });
     expect(ff.requests.length).toBe(before); // schema 2 cache is reused
   });
 

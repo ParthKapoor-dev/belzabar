@@ -11,9 +11,10 @@ const PARTIAL_INDEX_TTL_MS = 15 * 60 * 1000;
 /**
  * Bumped when index records gain fields. 2: `summary`, `description`,
  * `automationApiUuid`, `calls`, `opaqueSteps` — used by `find --describe` and
- * `ad callers`, which rebuild an older cached index (plain `find` keeps using it).
+ * `ad callers`. 3: `scope`, and methods with an internal scope are listed at all
+ * (`currentCategoryUuid`). A cached index of an older schema is rebuilt.
  */
-export const METHOD_FINDER_SCHEMA = 2;
+export const METHOD_FINDER_SCHEMA = 3;
 /** Per-method text kept in the index (summary / description), to bound its size. */
 const TEXT_CAP = 400;
 
@@ -161,6 +162,21 @@ export async function cachedCategoryResolver(env: string): Promise<((service: st
   }
 }
 
+/**
+ * The published methods of `service` whose scope is not UNRESTRICTED, from the env's CACHED
+ * index only (the service's own API listing leaves them out). null: no usable index. Never throws.
+ */
+export async function cachedInternalMethods(env: string, service: string): Promise<MethodFinderMethod[] | null> {
+  try {
+    const index = await indexStore.load(env);
+    if (!index || (index.schemaVersion ?? 1) < METHOD_FINDER_SCHEMA) return null;
+    const category = categoryResolverFor(index)(service);
+    return category ? (await withoutGone(index)).methods.filter((m) => m.categoryUuid === category.uuid && m.state === "PUBLISHED" && m.scope) : [];
+  } catch {
+    return null;
+  }
+}
+
 /** Drop the env's whole index (a write whose method uuids are unknown, e.g. `ad import`). Never throws. */
 export async function dropMethodIndex(env: string): Promise<void> {
   await indexStore.drop(env);
@@ -214,6 +230,8 @@ export interface MethodFinderMethod {
   opaqueSteps?: number;
   /** The listing's `methodDeprecated` (L8); absent = not deprecated, or an index built before it was read. */
   deprecated?: true;
+  /** Schema 3: who may call the method, when not everyone (`INTERNAL_ALL_SERVICE`, …). */
+  scope?: string;
 }
 
 export interface MethodFinderIndex {
@@ -287,8 +305,6 @@ export async function loadOrBuildMethodFinderIndex(options: {
   refresh: boolean;
   /** Called after each category is indexed (a refresh takes minutes). */
   onProgress?: (p: IndexProgress) => void;
-  /** Rebuild a cached index older than this schema (describe / callers need 2). */
-  minSchema?: number;
   /** Rebuild a cached index generated longer ago than this (default: the 7-day TTL). */
   maxAgeMs?: number;
 }): Promise<MethodFinderCacheResult> {
@@ -299,7 +315,7 @@ export async function loadOrBuildMethodFinderIndex(options: {
       const age = Date.now() - cached.generatedAt;
       const partial = !!cached.partial || (cached.skippedCategories?.length ?? 0) > 0;
       return (
-        (cached.schemaVersion ?? 1) >= (options.minSchema ?? 1) &&
+        (cached.schemaVersion ?? 1) >= (METHOD_FINDER_SCHEMA) &&
         age <= (options.maxAgeMs ?? FINDER_INDEX_TTL_MS) &&
         !(partial && age > PARTIAL_INDEX_TTL_MS)
       );
@@ -406,6 +422,8 @@ export function normalizeMethodRecord(
   const apiUuid = strOrNull(record.automationApiUuid);
   if (apiUuid) method.automationApiUuid = apiUuid.toLowerCase();
   if (record.methodDeprecated === true) method.deprecated = true;
+  const scope = strOrNull(record.scope);
+  if (scope && scope !== "UNRESTRICTED") method.scope = scope;
   const summary = capText(strOrNull(def?.summary));
   if (summary) method.summary = summary;
   const description = capText(strOrNull(record.methodDescription) ?? strOrNull(def?.methodDescription) ?? strOrNull(def?.description));
@@ -562,7 +580,12 @@ async function fetchAllCategories(): Promise<MethodFinderCategory[]> {
   return dedupeBy(categories, c => c.uuid);
 }
 
-/** One category's method listing: every unpublished draft and every published method (a draft with a published copy appears as that copy). */
+/**
+ * One category's method listing: every unpublished draft and every published method (a draft
+ * with a published copy appears as that copy). `currentCategoryUuid` is the category the
+ * caller is in: without it the server leaves out every method whose scope is not
+ * UNRESTRICTED, silently; the category itself sees all of its methods.
+ */
 export async function fetchMethodsForCategory(category: Pick<MethodFinderCategory, "uuid" | "name">): Promise<{
   methods: MethodFinderMethod[];
   status: number | null;
@@ -577,7 +600,7 @@ export async function fetchMethodsForCategory(category: Pick<MethodFinderCategor
       if (seenOffsets.has(offset)) break;
       seenOffsets.add(offset);
 
-      const path = `/rest/api/automation/methods?categoryUuid=${encodeURIComponent(category.uuid)}&limit=${METHOD_PAGE_LIMIT}&offset=${offset}`;
+      const path = `/rest/api/automation/methods?categoryUuid=${encodeURIComponent(category.uuid)}&currentCategoryUuid=${encodeURIComponent(category.uuid)}&limit=${METHOD_PAGE_LIMIT}&offset=${offset}`;
       const response = await apiFetch(path, {
         method: "GET",
         authMode: "Bearer",

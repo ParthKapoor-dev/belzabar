@@ -1,8 +1,8 @@
-import { CliError, type CommandModule, defineArgs, type FieldSelection, ok, parseFieldList, projectRow } from "@belzabar/core";
+import { asObj, CliError, type CommandModule, Config, defineArgs, type FieldSelection, ok, parseFieldList, projectRow } from "@belzabar/core";
 import { adApi } from "../../lib/api/index";
 import { normalizeUuid } from "@belzabar/core/platform";
 import { abbreviate } from "../../lib/compact";
-import { scoreFuzzy } from "../../lib/method-finder";
+import { cachedInternalMethods, scoreFuzzy } from "../../lib/method-finder";
 
 interface ServicesArgs {
   /** `ad services <SERVICE>`: list that service's methods instead. */
@@ -48,6 +48,8 @@ export interface ServiceMethodRow {
   hidden?: true;
   inactive?: true;
   deprecated?: true;
+  /** Who may call it, when not everyone (from the method index: the service's listing leaves these out). */
+  scope?: string;
   score?: number;
 }
 
@@ -140,7 +142,19 @@ const command: CommandModule<ServicesArgs, ServicesData | ServiceMethodsData> = 
   },
   async execute({ service, all, internal, search, limit, fields }, context) {
     if (service) {
-      let methods = serviceMethodRows(await adApi.listServiceMethods(service), all);
+      const listing = await adApi.listServiceMethods(service);
+      let methods = serviceMethodRows(listing, all);
+      const internal = await cachedInternalMethods(Config.activeEnv.name, service);
+      // Only a user category's methods are chains (and can have a scope).
+      if (internal === null && Array.isArray(listing) && listing.some((r) => asObj(r)?.serviceChainId != null)) {
+        context.warn(`Methods with an internal scope are not in this listing and there is no method index to add them from; \`wi-impl ad find --category "${service}"\` lists them.`);
+      }
+      const listed = new Set(methods.map((m) => m.method));
+      for (const m of internal ?? []) {
+        if (listed.has(m.methodName) || (m.deprecated && !all)) continue;
+        methods.push({ method: m.methodName, apiUuid: m.automationApiUuid ?? null, state: m.state, ...(m.deprecated ? { deprecated: true as const } : {}), scope: m.scope });
+      }
+      methods.sort((a, b) => a.method.localeCompare(b.method));
       if (methods.length === 0) {
         context.warn(
           `No ${all ? "" : "visible "}methods for service '${service}': an unknown service name (see \`wi-impl ad services --search\`), or a user category whose methods are not published (see \`wi-impl ad find\` with a category).`,
@@ -221,7 +235,7 @@ const command: CommandModule<ServicesArgs, ServicesData | ServiceMethodsData> = 
       const d = envelope.data as ServiceMethodsData;
       ui.section(`${d.service} methods (${d.methods.length}${d.methods.length < d.total ? ` of ${d.total}` : ""})`);
       if (d.methods.length === 0) ui.text("(none)");
-      else ui.table(["method", "label", "apiUuid", "flags"], d.methods.map((m) => [m.method, m.label ?? "", m.apiUuid ?? "", [m.state, m.hidden && "hidden", m.inactive && "inactive", m.deprecated && "deprecated"].filter(Boolean).join(" ")]));
+      else ui.table(["method", "label", "apiUuid", "flags"], d.methods.map((m) => [m.method, m.label ?? "", m.apiUuid ?? "", [m.state, m.hidden && "hidden", m.inactive && "inactive", m.deprecated && "deprecated", m.scope].filter(Boolean).join(" ")]));
       ui.text(`Tip: wi-impl ad child-info ${d.service} <method> --shape  (inputs/outputs to wire a step)`);
       return;
     }

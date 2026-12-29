@@ -9,13 +9,15 @@ With a SERVICE, lists that service's methods instead (GET
 /automation-systems/{svc}/automation-apis): `method` is the name compact steps
 ("Svc/method") and `ad child-info` take; `label` when it differs (db_service
 labels such as data.read are accepted too); `apiUuid` = automationAPIId.
-Only published methods are listed; for every method of a user category
+Only published methods are listed. The server's listing leaves out methods with
+an internal scope (callable by other methods, not by pages); they are added,
+with `scope`, from the cached method index (a warning says when there is none); for every method of a user category
 (drafts too) use `wi-impl ad find` with a category.
 
 Arguments:
   [SERVICE]             A service name (e.g. Helpers.String, db_service). Data:
                         {service, total, methods[{method, label?, apiUuid,
-                        state?, hidden?, inactive?, deprecated?}]}.
+                        state?, hidden?, inactive?, deprecated?, scope?}]}.
 
 Flags:
   --all                 With SERVICE: also hidden (hideOnUi), inactive and

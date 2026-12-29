@@ -8,7 +8,7 @@
 
 import { CliError, defineArgs, levenshtein, lifecycle, normalizeSearchText, ok, type CommandModule } from "@belzabar/core";
 import { resolveMethodRef } from "@belzabar/core/platform";
-import { loadDirtyMethods, loadOrBuildMethodFinderIndex, METHOD_FINDER_SCHEMA } from "../../lib/method-finder";
+import { loadDirtyMethods, loadOrBuildMethodFinderIndex } from "../../lib/method-finder";
 import { compilePattern, GREP_INCLUDES, GREP_KINDS, grepMethods, type GrepCoverage, type GrepInclude, type GrepKind, type GrepMatch } from "../../lib/grep";
 import { CALLERS_INDEX_MAX_AGE_MS } from "../callers/index";
 
@@ -117,7 +117,6 @@ const command: CommandModule<GrepArgs, GrepData> = {
 
     const { index, source } = await loadOrBuildMethodFinderIndex({
       refresh: a.refresh,
-      minSchema: METHOD_FINDER_SCHEMA,
       maxAgeMs: CALLERS_INDEX_MAX_AGE_MS,
       onProgress: ({ done, total, category }) => {
         if (done === 1 || done === total || done % 10 === 0) lifecycle.notice(`Indexing AD methods: ${done}/${total} categories (${category})`);

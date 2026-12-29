@@ -207,7 +207,7 @@ describe("PD references", () => {
     using _cfg = withTempEnvConfig(ENVS);
     using _ff = fakeFetch(routes()).install();
     const a = await loadOrBuildMethodFinderIndex({ refresh: true });
-    const b = await loadOrBuildMethodFinderIndex({ refresh: false, minSchema: 2 });
+    const b = await loadOrBuildMethodFinderIndex({ refresh: false });
     expect(b.source).toBe("cache");
     expect(b.index.generatedAt).toBe(a.index.generatedAt);
   });

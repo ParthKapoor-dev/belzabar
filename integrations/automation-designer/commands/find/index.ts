@@ -4,7 +4,6 @@ import { adApi } from "../../lib/api/index";
 import { spawn } from "node:child_process";
 import {
   type MethodFinderIndex,
-  METHOD_FINDER_SCHEMA,
   describeSearch,
   listMethodFinderCategories,
   loadDirtyMethods,
@@ -95,6 +94,8 @@ interface ExactRow {
   /** L8: the side is deprecated (`methodDeprecated`). */
   draftDeprecated?: true;
   publishedDeprecated?: true;
+  /** Who may call it, when not everyone (`INTERNAL_ALL_SERVICE`: other methods, not pages). */
+  scope?: string;
   versionAgeMinutes?: number;
 }
 
@@ -121,14 +122,14 @@ interface RowContext {
 // fields, `--fields all` returns the full index records. Empty values are omitted.
 
 export const METHOD_FIELDS = [
-  "type", "name", "alias", "category", "state", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "description",
+  "type", "name", "alias", "category", "state", "scope", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "description",
   "version", "categoryUuid", "createdOn", "updatedOn", "url", "score", "matched", "serviceId", "serviceUuid",
 ] as const;
 /** Not in the index: read from the method's API contract, only when picked with --fields. */
 const SERVICE_FIELDS = ["serviceId", "serviceUuid"];
 const NO_SERVICE_ID = "no service chain id for this row (a never-published method has none; pages call the PUBLISHED row's ids)";
-const DEFAULT_METHOD_FIELDS = ["type", "name", "alias", "category", "state", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "score"];
-const DEFAULT_DESCRIBE_FIELDS = ["name", "category", "state", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "matched", "score"];
+const DEFAULT_METHOD_FIELDS = ["type", "name", "alias", "category", "state", "scope", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "score"];
+const DEFAULT_DESCRIBE_FIELDS = ["name", "category", "state", "scope", "deprecated", "uuid", "referenceId", "apiUuid", "summary", "matched", "score"];
 export const CATEGORY_FIELDS = ["type", "name", "id", "uuid", "systemUuid", "label", "aliases", "methods", "score"] as const;
 const DEFAULT_CATEGORY_FIELDS = ["type", "name", "id", "uuid", "methods", "score"];
 
@@ -139,6 +140,7 @@ function methodRow(m: MethodFinderMethod & { score?: number; matched?: string[] 
     alias: m.aliasName && m.aliasName !== m.methodName ? m.aliasName : undefined,
     category: m.categoryName,
     state: m.state,
+    scope: m.scope,
     deprecated: m.deprecated,
     uuid: m.uuid,
     referenceId: m.referenceId,
@@ -227,6 +229,8 @@ async function freshenWritten(index: MethodFinderIndex, methods: MethodFinderMet
       if (fresh.updatedOn) m.updatedOn = fresh.updatedOn;
       if (fresh.deprecated) m.deprecated = true;
       else delete m.deprecated;
+      if (fresh.scope) m.scope = fresh.scope;
+      else delete m.scope;
       refreshed.add(id);
     }),
   );
@@ -258,6 +262,7 @@ export function exactRows(methods: MethodFinderMethod[], name: string, ctx?: Row
       publishedVersion: pub?.version,
       draftDeprecated: draft?.deprecated,
       publishedDeprecated: pub?.deprecated,
+      scope: (pub ?? draft)?.scope,
     };
     if (!apiUuid) row.apiUuidNote = pub || draft?.referenceId ? NO_API_ID_INDEXED : NO_API_ID_YET;
     if (ctx) row.versionAgeMinutes = [draft, pub].some((x) => x && ctx.refreshed.has(x.uuid.toLowerCase())) ? 0 : ctx.ageMinutes;
@@ -372,8 +377,6 @@ const command: CommandModule<FindArgs, FindData> = {
     // on stderr (human mode; lifecycle.notice is silent with --llm).
     const { index, source } = await loadOrBuildMethodFinderIndex({
       refresh,
-      // --describe needs summaries/descriptions (index schema 2); older caches are rebuilt.
-      minSchema: mode === "describe" ? METHOD_FINDER_SCHEMA : 1,
       onProgress: ({ done, total, category }) => {
         if (done === 1 || done === total || done % 10 === 0) {
           lifecycle.notice(`Indexing AD methods: ${done}/${total} categories (${category})`);
@@ -552,10 +555,11 @@ const command: CommandModule<FindArgs, FindData> = {
               m.publishedUuid ?? "",
               m.apiUuid ?? m.apiUuidNote ?? "",
               [m.draftDeprecated && "draft", m.publishedDeprecated && "published"].filter(Boolean).join(", "),
+              m.scope ?? "",
             ])
-          : [[r.name, "(not found)", "", "", "", ""]],
+          : [[r.name, "(not found)", "", "", "", "", ""]],
       );
-      ui.table(["Name", "Category", "Draft uuid", "Published uuid", "API uuid", "Deprecated"], rows);
+      ui.table(["Name", "Category", "Draft uuid", "Published uuid", "API uuid", "Deprecated", "Scope"], rows);
       return;
     }
 
