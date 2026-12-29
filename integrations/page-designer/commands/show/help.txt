@@ -55,34 +55,45 @@ Flags:
                       method Y": --http --fields label,adId,inputs
                       `--fields all` = every field.
   --find <text|id|component>
-                      Search the page. Case-insensitive substring unless noted.
+                      Search the whole page config: every value at any depth,
+                      case-insensitive substring unless noted.
                       find.matches = layout nodes: an exact id / _elementId,
                       else every node of an exact component name
-                      (exp-form-field, button, a symbol name), else text in a
-                      node's label, id, string props / field / attrs, loop or
-                      event handler code. Nodes inside form-builder configs
-                      are searched too (match.form). Each node match has id, component,
-                      kind, label, path (the key path save accepts:
+                      (exp-form-field, button, a symbol name), else text
+                      anywhere in the node (label, props, table cell layouts,
+                      datatable bindings, field, attrs, loop, event handler
+                      code); `fields` lists the paths below the node that
+                      contain it. After an exact id / component match,
+                      find.alsoIn lists the ids of other nodes that contain
+                      the query as text. Nodes inside form-builder configs
+                      are searched too (match.form). Each node match has id,
+                      component, kind, label, path (the key path save accepts:
                       elements.operations key = <path>.props.<prop>), parentId
                       and index (for nodes.insert). Prefer editing by id:
                       {"nodes":{"update":[{"id":"<id>","props":{…}}]}}.
-                      find.code = every piece of code and data: variable
-                      initial values, derived variable code (spec, filterFn,
+                      find.code = everything else: variables (name, type,
+                      initial value), derived variable code (spec, filterFn,
                       from), generated variables (a link's $$navigationUrl…
                       builder), every field of every HTTP call (callId, label,
                       url, request body, success/error handlers, triggers,
                       triggerFilter, transform code, service-call meta), every
                       event handler's target and code (on nodes, in table
                       cell layouts, in form-builder configs: the binding
-                      functions that fill variables) and the rest of
-                      form-builder configs. Each code match has where
-                      (variable|derived|generated|http|event|form), name (an
+                      functions that fill variables), the rest of
+                      form-builder configs, component inputs / events and
+                      styles. Each code match has where (variable|derived|
+                      generated|http|event|form|styles|other), name (an
                       event match: the variable the handler fills, else its
                       target), callId (http), nodeId (event), field, line
                       (multi-line values) and the matching text. To see what
                       a request body sends, --find the variable it binds:
                       the event match shows the handler that fills it.
-                      find.total counts both lists. Not searched: styles.
+                      find.keys = config KEYS containing the query (a prop
+                      or event name), one row per key: key, count, path (the
+                      first). find.total counts all three lists, so 0 means
+                      the config does not contain the text. Not searched: the
+                      row's own name and route, other pages, and the literal
+                      null.
   --components        Show the layout tree, one line per node
                       (`<indent>name#id [sym] [ev]`).
   --tree              Show the full layout tree (one line per node) with node-kind badges
@@ -93,11 +104,24 @@ Flags:
                       Also finds nodes inside form-builder configs
                       (nodeDetail.form names the form variable).
   --var-graph         Show the per-variable write/read/derive/trigger map.
-                      Flags "dead" variables (no writers AND no readers).
-                      HTTP writers say on: success|error|inProgress. Writers
-                      and readers inside form-builder configs count (their
-                      entries carry `form`); the form variable itself is a
+                      Readers: layout bindings at any depth (readByBindings:
+                      prop, field.[options], datatable.bindings.[items],
+                      table cell layouts, loop), HTTP triggers, `from` lists
+                      (derivedDependents), and code or request fields
+                      (readByCode). Writers: HTTP handlers (on: success|error|
+                      inProgress, or another handler the call has, e.g.
+                      data), events and [(value)] bindings, and code that
+                      assigns it (writtenByCode). Entries inside form-builder
+                      configs carry `form`; the form variable itself is a
                       kind: form-config entry read by its builder node.
+                      dead: true = no writer, no reader, and nothing else in
+                      the page config mentions the name. noKnownReader: true
+                      = nothing is known to read it, but do not treat it as
+                      unused: mentionedAt lists the paths (first 5) that
+                      mention it in a way the graph cannot classify; without
+                      mentionedAt it is only written, or (sideEffect: true)
+                      runs for its side effect. Only this page's config is
+                      read: a name built at run time cannot be seen.
   --var-detail <name> Show full config for a specific variable or derived,
                       a form-builder config variable (kind: form-config,
                       the whole form in initialValue, builderNodeIds) or

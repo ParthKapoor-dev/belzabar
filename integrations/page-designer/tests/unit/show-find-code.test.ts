@@ -6,7 +6,7 @@ import { rmSync } from "fs";
 import { join } from "path";
 import { BELZ_CONFIG_DIR } from "@belzabar/core";
 import show from "../../commands/show/index";
-import { errorVariables, findInCode, findNodes } from "../../lib/extract";
+import { errorVariables, findInCode, searchNodes } from "../../lib/extract";
 import { parsePage } from "../../lib/parser/index";
 import { cleanInner, ENV, page, run, startFakePd, type FakePd } from "./helpers/fake-pd";
 import { loadReal } from "./helpers/real";
@@ -33,7 +33,7 @@ describe("errorVariables", () => {
 
 describe("findInCode", () => {
   test("a service-call id that --http lists is found (B119)", () => {
-    expect(findNodes(real, CALL_ID)).toEqual([]);
+    expect(searchNodes(real, CALL_ID).matches).toEqual([]);
     expect(findInCode(real, CALL_ID)).toContainEqual(
       expect.objectContaining({ where: "http", callId: CALL_ID, field: "meta.serviceCall.callId", text: CALL_ID }),
     );
@@ -71,7 +71,7 @@ describe("findInCode", () => {
     const inner = cleanInner();
     (inner.layout.children[0] as Record<string, unknown>).events = { click: [["this.greeting", "(function(){ return 'APP_EXISTS'; })"]] };
     const p = parsePage(page("a0000000000000000000000000000008", inner));
-    expect(findNodes(p, "app_exists").map((m) => m.id)).toEqual(["n1"]);
+    expect(searchNodes(p, "app_exists").matches.map((m) => m.id)).toEqual(["n1"]);
   });
 });
 

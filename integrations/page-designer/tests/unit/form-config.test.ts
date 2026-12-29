@@ -7,8 +7,9 @@ import { rmSync } from "fs";
 import { join } from "path";
 import { BELZ_CONFIG_DIR } from "@belzabar/core";
 import show from "../../commands/show/index";
-import { findInCode, findNodes, varDetail } from "../../lib/extract";
-import { formConfigs, formRefs } from "../../lib/form-config";
+import { findInCode, searchNodes, varDetail } from "../../lib/extract";
+import { formConfigs } from "../../lib/form-config";
+import { buildVarGraph } from "../../lib/var-graph";
 import { findNode, parsePage } from "../../lib/parser/index";
 import { ENV, run, startFakePd, type FakePd } from "./helpers/fake-pd";
 import { loadReal } from "./helpers/real";
@@ -19,7 +20,7 @@ const FORM = "__form_config_var123_852653_771613";
 const FORM_NODE = "__node_id_179_303937_884337_510726";
 const p = parsePage(loadReal(OFFER));
 
-describe("formConfigs / formRefs", () => {
+describe("formConfigs and their variable references", () => {
   test("every form variable, its builder node and its own node trees", () => {
     const forms = formConfigs(p);
     expect(forms.map((f) => f.variable)).toEqual(["__form_config_var548_285201_435735", FORM]);
@@ -33,18 +34,18 @@ describe("formConfigs / formRefs", () => {
   });
 
   test("event handlers inside the form write page variables", () => {
-    const writes = formRefs(p).writes.filter((w) => w.form === FORM);
-    expect(writes.map((w) => w.variable)).toEqual(
+    const written = buildVarGraph(p).filter((v) => v.writtenByEvents.some((w) => w.form === FORM));
+    expect(written.map((v) => v.name)).toEqual(
       expect.arrayContaining(["responseSelected", "seriousMedicalConditionOpts", "otherSeriousMedConditions", "finalMedicationsList"]),
     );
-    expect(writes.find((w) => w.variable === "otherSeriousMedConditions")).toMatchObject({ via: "event:valueChange" });
+    expect(written.find((v) => v.name === "otherSeriousMedConditions")!.writtenByEvents).toContainEqual(expect.objectContaining({ event: "valueChange", form: FORM }));
   });
 });
 
 describe("read views", () => {
   test("--find sees nodes inside forms (with form) and form text outside node trees", () => {
-    expect(findNodes(p, FORM_NODE)).toEqual([expect.objectContaining({ id: FORM_NODE, match: "id", form: FORM })]);
-    const handler = findNodes(p, "getVariableValue('otherSeriousMedConditions')");
+    expect(searchNodes(p, FORM_NODE).matches).toEqual([expect.objectContaining({ id: FORM_NODE, match: "id", form: FORM })]);
+    const handler = searchNodes(p, "getVariableValue('otherSeriousMedConditions')").matches;
     expect(handler.length).toBeGreaterThan(0);
     expect(handler.every((m) => m.form === FORM)).toBe(true);
     expect(findInCode(p, FORM_NODE)).toEqual([]); // node trees are findNodes' job, not repeated as code

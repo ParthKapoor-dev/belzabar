@@ -2,6 +2,7 @@
 // the recursive analyzer.
 
 import { isObj } from "@belzabar/core";
+import { walkConfig, type ConfigArea, type EventHandler } from "./config-walk";
 import { formConfigs, targetVariable } from "./form-config";
 import { walkParsed } from "./parser/nodes";
 import type { HydratedPage, ParsedNode, PageHttpRequest, RawPageResponse } from "./types/common";
@@ -189,7 +190,7 @@ type VarWriter =
 
 function varWriters(page: HydratedPage, name: string): VarWriter[] {
   const out: VarWriter[] = [];
-  for (const { variable, ...h } of eventHandlers(page)) if (variable === name) out.push({ via: "event", ...h });
+  for (const { variable, ...h } of walkConfig(page).handlers) if (variable === name) out.push({ via: "event", ...h });
   for (const c of page.httpRequests) {
     const base = { via: "http" as const, callIndex: c.index, label: c.label.trim(), ...(c.callId ? { callId: c.callId } : {}) };
     if (c.successMappings.some((m) => m.variable === name)) out.push({ ...base, on: "success" });
@@ -328,6 +329,8 @@ export interface FoundNode {
   index: number | null;
   /** How the query matched: id | component | text. */
   match: "id" | "component" | "text";
+  /** match text: paths below the node of every value that contains the query (absent when only the visible label does). */
+  fields?: string[];
   /** Set for a node inside a form-builder config: the form's variable. */
   form?: string;
 }
@@ -363,158 +366,76 @@ function nodeLabel(node: ParsedNode): string | undefined {
   return undefined;
 }
 
-function strings(obj: unknown): string[] {
-  if (!obj || typeof obj !== "object") return [];
-  return Object.values(obj as Record<string, unknown>).filter((v): v is string => typeof v === "string");
+interface NodeSearch {
+  matches: FoundNode[];
+  /**
+   * The query was an exact id or component name, so `matches` holds only those
+   * nodes: ids of the other nodes whose text contains it.
+   */
+  alsoIn: string[];
 }
 
 /**
  * Nodes matching `query`: an exact id / _elementId (that node), else an exact
  * component name (every node of it, case-insensitive), else a case-insensitive
- * substring of the node's label, id, any string in its props / field / attrs,
- * its loop, or its event handler code. Nodes inside form-builder configs
- * (`form-config.ts`) are searched too and carry `form`.
+ * substring of the node's label, id or ANY value in its config at any depth
+ * (props, table cell layouts, field, attrs, loop, event handlers), except its
+ * children, which are rows of their own. `fields` says where. Nodes inside
+ * form-builder configs (`form-config.ts`) are searched too and carry `form`.
  */
-export function findNodes(page: HydratedPage, query: string): FoundNode[] {
+export function searchNodes(page: HydratedPage, query: string): NodeSearch {
   const q = query.trim();
   const ql = q.toLowerCase();
-  const rows: Array<FoundNode & { node: ParsedNode }> = [];
+  const rows: Array<{ node: ParsedNode; found: Omit<FoundNode, "match"> }> = [];
   const visit = (n: ParsedNode, parent: ParsedNode | null, index: number | null, form?: string) => {
+    const label = nodeLabel(n);
     rows.push({
       node: n,
-      id: n.nodeId,
-      component: n.tagName,
-      kind: n.kind,
-      label: nodeLabel(n),
-      path: n.path,
-      parentId: parent?.nodeId ?? null,
-      index,
-      match: "text",
-      ...(form ? { form } : {}),
+      found: {
+        id: n.nodeId,
+        component: n.tagName,
+        kind: n.kind,
+        ...(label === undefined ? {} : { label }),
+        path: n.path,
+        parentId: parent?.nodeId ?? null,
+        index,
+        ...(form ? { form } : {}),
+      },
     });
     n.children.forEach((c, i) => visit(c, n, c.path.endsWith("]") ? i : null, form));
   };
   visit(page.layout, null, null);
   for (const f of formConfigs(page)) for (const tree of f.trees) visit(tree, null, null, f.variable);
-  const clean = ({ node: _n, ...rest }: FoundNode & { node: ParsedNode }): FoundNode => {
-    const out = { ...rest };
-    if (out.label === undefined) delete out.label;
-    return out;
+
+  const textMatches = (): FoundNode[] =>
+    rows.flatMap(({ node, found }) => {
+      const { children: _children, ...own } = isObj(node.raw) ? node.raw : {};
+      const fields = leaves(own, "").filter((l) => l.value.toLowerCase().includes(ql)).map((l) => l.path);
+      if (!fields.length && !found.label?.toLowerCase().includes(ql)) return [];
+      return [{ ...found, match: "text" as const, ...(fields.length ? { fields } : {}) }];
+    });
+
+  const byId = rows.filter((r) => r.found.id === q || r.node.elementId === q);
+  const exact = byId.length ? byId : rows.filter((r) => r.found.component.toLowerCase() === ql);
+  if (!exact.length) return { matches: textMatches(), alsoIn: [] };
+  const paths = new Set(exact.map((r) => r.found.path));
+  return {
+    matches: exact.map((r) => ({ ...r.found, match: byId.length ? "id" : "component" })),
+    alsoIn: textMatches().filter((m) => !paths.has(m.path)).map((m) => m.id),
   };
-
-  const byId = rows.filter((r) => r.id === q || r.node.elementId === q);
-  if (byId.length) return byId.map((r) => clean({ ...r, match: "id" }));
-  const byComponent = rows.filter((r) => r.component.toLowerCase() === ql);
-  if (byComponent.length) return byComponent.map((r) => clean({ ...r, match: "component" }));
-  return rows
-    .filter((r) => {
-      const n = r.node;
-      const hay = [
-        r.label ?? "",
-        r.id,
-        ...strings(n.props),
-        // Deep: a field's own event handlers live under field.events.
-        ...(n.kind === "FORM_FIELD" ? deepStrings(n.field) : []),
-        ...strings((n.raw as { attrs?: unknown })?.attrs),
-        n.loop ?? "",
-        ...deepStrings(n.events),
-      ];
-      return hay.some((s) => s.toLowerCase().includes(ql));
-    })
-    .map((r) => clean({ ...r, match: "text" }));
-}
-
-/** Every string inside a JSON value (object values and array items, recursively). */
-function deepStrings(v: unknown, out: string[] = []): string[] {
-  if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v) deepStrings(x, out);
-  else if (v && typeof v === "object") for (const x of Object.values(v)) deepStrings(x, out);
-  return out;
-}
-
-// -------- event handlers (binding functions) ----------------------------------------
-
-interface EventHandler {
-  /** The variable the handler assigns (`this.x`, `pageContext.x`, `{%x%}`), when its target names one. */
-  variable: string | null;
-  /** The node that owns the handler: its id (or a form field's name) and component. */
-  nodeId: string;
-  component: string;
-  event: string;
-  /**
-   * Path of the handler entry from that node: `events.click[3]`, or deeper for
-   * a handler inside a prop (a table column's `cellLayout`).
-   */
-  field: string;
-  /** The handler's target string, as stored. */
-  target: string;
-  /** The rest of the entry: the code (`(function (data) {…})`), a pipe expression, a filter. */
-  code: string[];
-  /** Set when the handler is inside a form-builder config: the form's variable. */
-  form?: string;
-}
-
-/**
- * Every event handler of the page: `events: {<event>: [[target, …code]]}` on
- * layout nodes, on nodes nested inside their props (table cell layouts) and
- * inside form-builder configs. A handler whose target names a variable is the
- * function that fills it (often a derived variable whose own spec is a stub).
- */
-export function eventHandlers(page: HydratedPage): EventHandler[] {
-  const out: EventHandler[] = [];
-  const walk = (v: unknown, field: string, owner: { nodeId: string; component: string }, form?: string): void => {
-    if (Array.isArray(v)) {
-      v.forEach((x, i) => walk(x, `${field}[${i}]`, owner, form));
-      return;
-    }
-    if (!isObj(v)) return;
-    const name = typeof v.name === "string" ? v.name : null;
-    const id = typeof v.id === "string" ? v.id : name?.startsWith("__") ? name : null;
-    if (name && id) {
-      owner = { nodeId: id, component: name };
-      field = "";
-    }
-    const at = (k: string) => (field ? `${field}.${k}` : k);
-    for (const [k, x] of Object.entries(v)) {
-      if (k === "events" && isObj(x)) {
-        for (const [event, handlers] of Object.entries(x)) {
-          if (!Array.isArray(handlers)) continue;
-          handlers.forEach((h, i) => {
-            const entry = Array.isArray(h) ? h : [h];
-            if (typeof entry[0] !== "string") return;
-            out.push({
-              variable: targetVariable(entry[0]),
-              ...owner,
-              event,
-              field: `${at("events")}.${event}[${i}]`,
-              target: entry[0],
-              code: entry.slice(1).filter((c): c is string => typeof c === "string"),
-              ...(form ? { form } : {}),
-            });
-          });
-        }
-        continue;
-      }
-      walk(x, at(k), owner, form);
-    }
-  };
-  const layout = (page.rawConfiguration as { layout?: unknown } | null)?.layout;
-  walk(layout, "", { nodeId: page.layout.nodeId, component: page.layout.tagName });
-  for (const f of formConfigs(page)) walk(f.initialValue, "", { nodeId: f.builderNodeIds[0] ?? f.variable, component: "exp-form-builder" }, f.variable);
-  return out;
 }
 
 // -------- `show --find`: code and request matches ---------------------------------
 
 export interface CodeMatch {
   /**
-   * variable (initialValue), derived (spec, filterFn, from), generated (an
-   * editor-generated variable: its spec, initialValue…), http (any field of
-   * the call), event (an event handler's target or code, see
-   * `eventHandlers`) or form (the rest of a form-builder config outside its
-   * node trees, which `findNodes` covers).
+   * variable (name, initialValue), derived (spec, filterFn, from), generated
+   * (an editor-generated variable: its spec, initialValue…), http (any field
+   * of the call), event (an event handler's target or code), form (the rest
+   * of a form-builder config outside its node trees, which `searchNodes`
+   * covers), styles, or other (component inputs / events, any other key).
    */
-  where: "variable" | "derived" | "generated" | "http" | "event" | "form";
+  where: Exclude<ConfigArea, "layout"> | "event";
   /**
    * Variable name, or the HTTP call's `#index label`; for an event handler the
    * variable it assigns (else its target).
@@ -529,7 +450,7 @@ export interface CodeMatch {
   field: string;
   /** 1-based line within a multi-line value. */
   line?: number;
-  /** The matching line, trimmed (cut at 160 chars). */
+  /** The matching line, trimmed (at most 160 chars around the match). */
   text: string;
 }
 
@@ -546,52 +467,73 @@ function leaves(v: unknown, path: string, out: Array<{ path: string; value: stri
 function matchLines(value: string, ql: string): Array<{ line?: number; text: string }> {
   if (!value.toLowerCase().includes(ql)) return [];
   const lines = value.split(/\r?\n/);
-  const cut = (s: string) => (s.length > 160 ? `${s.slice(0, 157)}…` : s);
+  const cut = (s: string) => {
+    if (s.length <= 160) return s;
+    const at = s.toLowerCase().indexOf(ql);
+    const from = at + ql.length <= 157 ? 0 : Math.max(0, at - 60);
+    return `${from ? "…" : ""}${s.slice(from, from + 157)}${from + 157 < s.length ? "…" : ""}`;
+  };
   if (lines.length === 1) return [{ text: cut(value.trim()) }];
-  return lines.flatMap((l, i) => (l.toLowerCase().includes(ql) ? [{ line: i + 1, text: cut(l.trim()) }] : []));
+  const hits = lines.flatMap((l, i) => (l.toLowerCase().includes(ql) ? [{ line: i + 1, text: cut(l.trim()) }] : []));
+  // A query that itself spans lines matches no single one.
+  return hits.length ? hits : [{ line: value.slice(0, value.toLowerCase().indexOf(ql)).split(/\r?\n/).length, text: cut(value.trim()) }];
 }
+
+const FIND_ORDER: Array<CodeMatch["where"]> = ["variable", "derived", "generated", "http", "event", "form", "other", "styles"];
 
 /**
  * The non-layout half of `show --find`: a case-insensitive substring search
- * of variable initial values, derived variable code (spec, filterFn, from),
- * editor-generated variables, every field of every HTTP call (callId, label,
- * url, request body, handlers, triggers, transform code, service-call meta),
- * every event handler's target and code (the binding functions that fill
- * variables) and the rest of form-builder configs.
+ * of every value in the config that `searchNodes` does not cover: variables
+ * and their code, editor-generated variables, every field of every HTTP call
+ * (callId, label, url, request body, handlers, triggers, transform code,
+ * service-call meta), the rest of form-builder configs, component inputs and
+ * events, styles; plus every event handler's target and code (the binding
+ * functions that fill variables).
  */
 export function findInCode(page: HydratedPage, query: string): CodeMatch[] {
   const ql = query.trim().toLowerCase();
   if (!ql) return [];
   const out: CodeMatch[] = [];
-  const push = (base: Omit<CodeMatch, "field" | "line" | "text">, field: string, value: string) => {
-    for (const m of matchLines(value, ql)) out.push({ ...base, field, ...m });
-  };
-  for (const v of page.variables) {
-    if (v.initialValue === null || v.initialValue === undefined) continue;
-    for (const leaf of leaves(v.initialValue, "initialValue")) push({ where: "variable", name: v.name }, leaf.path, leaf.value);
-  }
-  for (const d of page.derived) {
-    if (d.spec) push({ where: "derived", name: d.name }, "spec", d.spec);
-    if (d.filterFn) push({ where: "derived", name: d.name }, "filterFn", d.filterFn);
-    push({ where: "derived", name: d.name }, "from", d.from.join(", "));
-  }
-  for (const { entry } of generatedVariables(page)) {
-    const { name, ...rest } = entry;
-    for (const leaf of leaves(rest, "")) push({ where: "generated", name }, leaf.path, leaf.value);
-  }
-  for (const c of page.httpRequests) {
-    const base = { where: "http" as const, name: `#${c.index} ${c.label.trim()}`, ...(c.callId ? { callId: c.callId } : {}) };
-    for (const leaf of leaves(c.raw, "")) push(base, leaf.path, leaf.value);
-  }
-  for (const h of eventHandlers(page)) {
-    const base = { where: "event" as const, name: h.variable ?? h.target, nodeId: h.nodeId, ...(h.form ? { form: h.form } : {}) };
-    [h.target, ...h.code].forEach((s, i) => push(base, `${h.field}[${i}]`, s));
-  }
-  for (const f of formConfigs(page)) {
-    for (const leaf of leaves(f.initialValue, "initialValue")) {
-      // Node trees are `findNodes`'; event handlers are matched above.
-      if (!/\.(?:layoutConfig|events)(?:[.[]|$)/.test(leaf.path)) push({ where: "form", name: f.variable }, leaf.path, leaf.value);
+  const joined = new Set<string>();
+  for (const leaf of walkConfig(page).leaves) {
+    const { area, name, callId } = leaf.owner;
+    const form = area === "form" ? { form: name } : {};
+    if (leaf.handler && (area === "layout" || area === "form")) {
+      const base = { where: "event" as const, name: leaf.handler.fills, nodeId: leaf.nodeId, ...form };
+      for (const m of matchLines(leaf.value, ql)) out.push({ ...base, field: leaf.nodeField, ...m });
+      continue;
     }
+    if (area === "layout" || leaf.inFormTree) continue; // searchNodes
+    let { field, value } = leaf;
+    if (area === "derived" && field.startsWith("from[")) {
+      // The dependency list is one field, matched once.
+      if (joined.has(name)) continue;
+      joined.add(name);
+      field = "from";
+      value = page.derived.find((d) => d.name === name)?.from.join(", ") ?? value;
+    }
+    for (const m of matchLines(value, ql)) out.push({ where: area, name, ...(callId ? { callId } : {}), field, ...m });
   }
-  return out;
+  return out.sort((a, b) => FIND_ORDER.indexOf(a.where) - FIND_ORDER.indexOf(b.where));
+}
+
+export interface KeyMatch {
+  key: string;
+  count: number;
+  /** Config path of the first one. */
+  path: string;
+}
+
+/** Object keys of the config containing `query` (a prop or event name, a key of an initial value), one row per key. */
+export function findKeys(page: HydratedPage, query: string): KeyMatch[] {
+  const ql = query.trim().toLowerCase();
+  const out = new Map<string, KeyMatch>();
+  if (!ql) return [];
+  for (const { key, path } of walkConfig(page).keys) {
+    if (!key.toLowerCase().includes(ql)) continue;
+    const row = out.get(key);
+    if (row) row.count++;
+    else out.set(key, { key, count: 1, path });
+  }
+  return [...out.values()];
 }

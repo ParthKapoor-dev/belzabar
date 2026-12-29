@@ -8,7 +8,8 @@ import { rmSync } from "fs";
 import { join } from "path";
 import { BELZ_CONFIG_DIR } from "@belzabar/core";
 import show from "../../commands/show/index";
-import { eventHandlers, findInCode, varDetail } from "../../lib/extract";
+import { walkConfig } from "../../lib/config-walk";
+import { findInCode, varDetail } from "../../lib/extract";
 import { parsePage } from "../../lib/parser/index";
 import { ENV, run, startFakePd, type FakePd } from "./helpers/fake-pd";
 import { loadReal } from "./helpers/real";
@@ -20,15 +21,15 @@ const STUB = "checkEligibilityPrograms";
 const BUTTON = "__node_id_16099_549707_361712_938538";
 const NAV = "$$navigationUrl706891599441_91375801613";
 
-describe("eventHandlers", () => {
+describe("walkConfig handlers", () => {
   test("a layout node's handler names the variable it fills, with its code", () => {
-    const h = eventHandlers(real).find((x) => x.variable === STUB);
+    const h = walkConfig(real).handlers.find((x) => x.variable === STUB);
     expect(h).toMatchObject({ nodeId: BUTTON, component: "button", event: "click", field: "events.click[3]", target: `this.${STUB}` });
     expect(h!.code[0]).toContain("selectedApplicableChoices");
   });
 
   test("handlers inside a table's cell layout belong to the table node", () => {
-    const h = eventHandlers(real).find((x) => x.field.startsWith("props.columns["));
+    const h = walkConfig(real).handlers.find((x) => x.field.startsWith("props.columns["));
     expect(h).toMatchObject({ component: "exp-data-table", field: expect.stringMatching(/cellLayout\[\d+\].*events\./) });
   });
 });

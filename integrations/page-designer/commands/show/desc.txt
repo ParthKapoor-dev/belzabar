@@ -2,7 +2,7 @@ wi-impl pd show <input>  :->  A page or component by id, exact name or URL: name
 wi-impl pd show <input> --version <draft|published>  :->  Read that copy of the page (follows its referenceId sibling)
 wi-impl pd show <input> --vars  :->  List all user-defined and derived variables (compact rows: name, type, short initialValue; derived: from, sideEffect)
 wi-impl pd show <input> --vars --fields <a,b,…|all>  :->  Pick the --vars/--http row fields (e.g. name,spec) or all
-wi-impl pd show <input> --find <text|id|component>  :->  Find layout nodes (id, component, label, key path, parentId/index) and text in variable code, generated variables, event handler code (find.code names the variable a handler fills and its node) and HTTP calls (callId, request body, handlers)
+wi-impl pd show <input> --find <text|id|component>  :->  Search the whole page config: layout nodes at any depth, table cell layouts included (id, component, label, key path, parentId/index, fields), variable code, generated variables, event handler code (find.code names the variable a handler fills and its node), HTTP calls (callId, request body, handlers), styles and config keys; total 0 = not in the config
 wi-impl pd show <input> --http  :->  List all HTTP service calls with AD IDs, triggers, outputs and errorOutputs (where the error lands)
 wi-impl pd show <input> --http --fields label,adId,inputs  :->  Every HTTP call with the inputs it sends to its AD method and their bindings
 wi-impl pd show <input> --components  :->  Show the layout tree, one line per node (name#id [sym] [ev])
@@ -14,5 +14,5 @@ wi-impl pd show <input> --raw  :->  Include raw configuration JSON and source AP
 wi-impl pd show <input> --recursive  :->  Include recursive component dependency tree and all AD method IDs (-r)
 wi-impl pd show <input> --tree  :->  Full layout tree with node-kind badges and inline pitfall markers
 wi-impl pd show <input> --node <id>  :->  Kind-specific detail for a single node (bindings, validations, events)
-wi-impl pd show <input> --var-graph  :->  Per-variable write/read/derive/trigger map; flags dead variables
+wi-impl pd show <input> --var-graph  :->  Per-variable write/read/derive/trigger map; dead: true only when nothing in the page config mentions the variable, else noKnownReader + mentionedAt
 wi-impl pd show <input> --open  :->  Open the editable draft/symbol in the browser (-o)

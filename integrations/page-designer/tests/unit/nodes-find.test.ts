@@ -12,7 +12,7 @@ import show from "../../commands/show/index";
 import save from "../../commands/save/index";
 import pageDeps, { summarizeDependencies } from "../../commands/page-deps/index";
 import find from "../../commands/find/index";
-import { findNodes } from "../../lib/extract";
+import { searchNodes } from "../../lib/extract";
 import { parsePage } from "../../lib/parser/index";
 import { applyOverlay, planSave, replayOperations } from "../../lib/serialize/index";
 import { rawNodes } from "../../lib/serialize/nodes";
@@ -40,28 +40,28 @@ describe("findNodes (show --find)", () => {
   test("an exact id returns that node with a path that resolves to it in the raw config", () => {
     const any = rawNodes(p.rawConfiguration as never)[7]!;
     const id = any.node.id as string;
-    const [m, ...rest] = findNodes(p, id);
+    const [m, ...rest] = searchNodes(p, id).matches;
     expect(rest).toEqual([]);
     expect(m).toMatchObject({ id, path: any.path, match: "id" });
     expect(getPathForTest(p.rawConfiguration, m!.path)).toEqual(any.node);
     // parentId/index locate it for nodes.insert
-    const parent = findNodes(p, m!.parentId!)[0]!;
+    const parent = searchNodes(p, m!.parentId!).matches[0]!;
     expect(getPathForTest(p.rawConfiguration, `${parent.path}.children[${m!.index}]`)).toEqual(any.node);
   });
 
   test("a component name returns every node of it; text matches labels; a button is labelled by its span", () => {
-    const dialogs = findNodes(p, "exp-layout-dialog");
+    const dialogs = searchNodes(p, "exp-layout-dialog").matches;
     expect(dialogs.length).toBeGreaterThan(0);
     expect(dialogs.every((d) => d.component === "exp-layout-dialog" && d.match === "component")).toBe(true);
-    const save = findNodes(p, "labelSaveAndExit");
+    const save = searchNodes(p, "labelSaveAndExit").matches;
     expect(save.some((m) => m.component === "button" && m.label === "{%labelSaveAndExit%}")).toBe(true);
-    expect(findNodes(p, "no-such-text-anywhere-xyz")).toEqual([]);
+    expect(searchNodes(p, "no-such-text-anywhere-xyz").matches).toEqual([]);
   });
 });
 
 describe("node-id overlay ops (real Student Application, 546 KB)", () => {
   const before = parsePage(loadReal(STUDENT_APP));
-  const target = findNodes(before, "labelSaveAndExit").find((m) => m.component === "span")!;
+  const target = searchNodes(before, "labelSaveAndExit").matches.find((m) => m.component === "span")!;
 
   test("nodes.update → partial ops at the node's path; replay == applyOverlay; nothing else changes", () => {
     const overlay: Overlay = { nodes: { update: [{ id: target.id, props: { innerHTML: "Save &amp; Exit", className: "x" } }] } };
@@ -91,7 +91,7 @@ describe("node-id overlay ops (real Student Application, 546 KB)", () => {
     const a = planSave(before, overlay);
     const b = planSave(before, overlay);
     expect(a).toMatchObject({ strategy: "full", fallbackReason: "nodes.insert" });
-    const parentPath = findNodes(before, parentId)[0]!.path;
+    const parentPath = searchNodes(before, parentId).matches[0]!.path;
     const inserted = getPathForTest(a.patched.rawConfiguration, `${parentPath}.children[0]`) as Record<string, unknown>;
     expect(inserted.id).toMatch(/^__node_id_\d+_\d+_\d+_\d+$/);
     expect(inserted._elementId).toMatch(/^__element_id_\d+_\d+_\d+_\d+$/);
@@ -102,14 +102,14 @@ describe("node-id overlay ops (real Student Application, 546 KB)", () => {
   });
 
   test("remove deletes the subtree; elements.operations paths refer to the unedited tree", () => {
-    const siblings = findNodes(before, target.parentId!)[0]!;
+    const siblings = searchNodes(before, target.parentId!).matches[0]!;
     const plan = planSave(before, {
       elements: { operations: [{ key: `${target.path}.props.title`, value: "t", operation: "CREATE", dataType: "STRING" }] },
       nodes: { remove: [target.id] },
     });
     expect(plan).toMatchObject({ strategy: "full", fallbackReason: "nodes.remove" });
-    expect(findNodes(plan.patched, target.id)).toEqual([]);
-    expect(findNodes(plan.patched, siblings.id)).toHaveLength(1);
+    expect(searchNodes(plan.patched, target.id).matches).toEqual([]);
+    expect(searchNodes(plan.patched, siblings.id).matches).toHaveLength(1);
   });
 
   test("unknown / ambiguous ids, the root, id clashes and unknown sections are refused (PD_OVERLAY_INVALID)", () => {
@@ -171,7 +171,7 @@ describe("commands over the fake PD server", () => {
 
   test("save --dry-run with a node-id overlay on a real page plans a partial save at the node path", async () => {
     const p = parsePage(loadReal(ADD_STUDENT));
-    const node = findNodes(p, "button")[0]!;
+    const node = searchNodes(p, "button").matches[0]!;
     const f = join(dir, "nodes.json");
     writeFileSync(f, JSON.stringify({ nodes: { update: [{ id: node.id, props: { title: "Add" } }] } }));
     const r = await run(save, [ADD_STUDENT, "--overlay", f, "--dry-run"]);
@@ -188,7 +188,7 @@ describe("commands over the fake PD server", () => {
     expect(r.envelope?.ok).toBe(true);
     expect(r.envelope?.data).toMatchObject({ strategy: "full", fullSaveReason: "nodes.insert", verify: { status: "match" } });
     const stored = parsePage(pd.pages.get(ADD_STUDENT)!);
-    expect(findNodes(stored, "belz_tst_new")[0]).toMatchObject({ parentId: parent.nodeId });
+    expect(searchNodes(stored, "belz_tst_new").matches[0]).toMatchObject({ parentId: parent.nodeId });
     expect(innerOf(pd.pages.get(ADD_STUDENT)!).layout).toBeDefined();
   });
 

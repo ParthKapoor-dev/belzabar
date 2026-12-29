@@ -7,21 +7,24 @@ import {
   componentTree,
   errorVariables,
   findInCode,
-  findNodes,
+  findKeys,
   hostIdsOf,
   httpDetail,
   httpSummary,
   inputsOf,
+  searchNodes,
   variablesView,
   varDetail,
   type CodeMatch,
   type ComponentTreeNode,
   type FoundNode,
   type HttpCallDetail,
+  type KeyMatch,
   type VarDetail,
 } from "../../lib/extract";
-import { formConfigs, formRefs } from "../../lib/form-config";
-import { findNode, parsePage, walkParsed } from "../../lib/parser/index";
+import { formConfigs } from "../../lib/form-config";
+import { buildVarGraph, type VarGraphEntry } from "../../lib/var-graph";
+import { findNode, parsePage } from "../../lib/parser/index";
 import { noteResolution, resolveInput, type InputKind, type PdCopy, type ResolvedEntity } from "../../lib/resolver";
 import { pdCacheDir } from "../../lib/cache";
 import type { HydratedPage, ParsedNode, NodeKind, RawPageResponse } from "../../lib/types/common";
@@ -202,137 +205,6 @@ function buildTreeLines(root: ParsedNode): TreeLineEntry[] {
   return out;
 }
 
-// --- Variable dependency graph ---
-
-interface VarGraphEntry {
-  name: string;
-  /** form-config: a form-builder's generated variable (read by its exp-form-builder node). */
-  kind: "user-defined" | "derived" | "form-config";
-  type: string | null;
-  // Who writes this variable (`on`: the success, error or in-progress handler)
-  writtenByHttp: Array<{ callLabel: string; callIndex: number; on: "success" | "error" | "inProgress" }>;
-  // `form`: the writer is inside that form-builder config (event `[(value)]` = two-way binding)
-  writtenByEvents: Array<{ nodeId: string; event: string; form?: string }>;
-  // Who reads this variable
-  readByBindings: Array<{ nodeId: string; tagName: string; prop: string; form?: string }>;
-  readByHttpTriggers: Array<{ callLabel: string; callIndex: number }>;
-  // Who derives from this (if user-defined) or what this derives from (if derived)
-  derivedDependents: string[];        // for user-defined: downstream derived names
-  derivedFrom: string[];              // for derived: upstream dependencies
-}
-
-function buildVarGraph(page: HydratedPage): VarGraphEntry[] {
-  const varByName = new Map<string, VarGraphEntry>();
-
-  for (const v of page.variables) {
-    varByName.set(v.name, {
-      name: v.name,
-      kind: "user-defined",
-      type: v.type,
-      writtenByHttp: [],
-      writtenByEvents: [],
-      readByBindings: [],
-      readByHttpTriggers: [],
-      derivedDependents: [],
-      derivedFrom: [],
-    });
-  }
-  for (const d of page.derived) {
-    varByName.set(d.name, {
-      name: d.name,
-      kind: "derived",
-      type: null,
-      writtenByHttp: [],
-      writtenByEvents: [],
-      readByBindings: [],
-      readByHttpTriggers: [],
-      derivedDependents: [],
-      derivedFrom: d.from,
-    });
-    for (const upstream of d.from) {
-      const up = varByName.get(upstream);
-      if (up) up.derivedDependents.push(d.name);
-    }
-  }
-
-  // HTTP writes (success mappings) + reads (triggers)
-  for (const call of page.httpRequests) {
-    for (const m of call.successMappings) {
-      const entry = varByName.get(m.variable);
-      if (entry) entry.writtenByHttp.push({ callLabel: call.label, callIndex: call.index, on: "success" });
-    }
-    for (const v of errorVariables(call)) {
-      const entry = varByName.get(v);
-      if (entry) entry.writtenByHttp.push({ callLabel: call.label, callIndex: call.index, on: "error" });
-    }
-    if (call.inProgressVar) {
-      const entry = varByName.get(call.inProgressVar);
-      if (entry) entry.writtenByHttp.push({ callLabel: call.label, callIndex: call.index, on: "inProgress" });
-    }
-    for (const trig of call.triggers) {
-      const entry = varByName.get(trig);
-      if (entry) entry.readByHttpTriggers.push({ callLabel: call.label, callIndex: call.index });
-    }
-  }
-
-  // Bindings + events across layout tree
-  walkParsed(page.layout, (node) => {
-    // prop bindings like [rowData]: "{%data%}" or innerHTML: "{%x%}"
-    for (const [prop, raw] of Object.entries(node.props)) {
-      if (typeof raw !== "string") continue;
-      const regex = /\{%([^%]+)%\}/g;
-      let m: RegExpExecArray | null;
-      while ((m = regex.exec(raw)) !== null) {
-        const ref = m[1];
-        if (!ref) continue;
-        const entry = varByName.get(ref);
-        if (entry) entry.readByBindings.push({ nodeId: node.nodeId, tagName: node.tagName, prop });
-      }
-    }
-    // events: handler entries are arrays that contain variable writes.
-    if (node.events && typeof node.events === "object") {
-      for (const [eventName, handlers] of Object.entries(node.events)) {
-        if (!Array.isArray(handlers)) continue;
-        for (const h of handlers) {
-          if (Array.isArray(h) && typeof h[0] === "string") {
-            // handler target like "this.varName" or "{%varName%}"
-            const target = h[0] as string;
-            const thisMatch = target.match(/^this\.(.+)$/);
-            const tplMatch = target.match(/\{%([^%]+)%\}/);
-            const name = thisMatch?.[1] ?? tplMatch?.[1];
-            if (name) {
-              const entry = varByName.get(name);
-              if (entry) entry.writtenByEvents.push({ nodeId: node.nodeId, event: eventName });
-            }
-          }
-        }
-      }
-    }
-  });
-
-  // Form-builder configs: the form variable is read by its builder node; the
-  // handlers and bindings inside it write / read page variables.
-  const forms = formConfigs(page);
-  for (const f of forms) {
-    varByName.set(f.variable, {
-      name: f.variable,
-      kind: "form-config",
-      type: f.type,
-      writtenByHttp: [],
-      writtenByEvents: [],
-      readByBindings: f.builderNodeIds.map((nodeId) => ({ nodeId, tagName: "exp-form-builder", prop: "[formConfig]" })),
-      readByHttpTriggers: [],
-      derivedDependents: [],
-      derivedFrom: [],
-    });
-  }
-  const refs = formRefs(page, forms);
-  for (const w of refs.writes) varByName.get(w.variable)?.writtenByEvents.push({ nodeId: w.nodeId, event: w.via.replace(/^event:/, ""), form: w.form });
-  for (const r of refs.reads) varByName.get(r.variable)?.readByBindings.push({ nodeId: r.nodeId, tagName: "form", prop: r.via, form: r.form });
-
-  return Array.from(varByName.values());
-}
-
 // --- Data ---
 
 interface ShowSummary {
@@ -371,8 +243,12 @@ interface ShowData {
   http?: Row[];
   /** One line per node: `<indent>name#id [sym] [ev]`. */
   components?: string[];
-  /** total = matches (layout nodes) + code (variables, derived/generated code, HTTP calls, event handlers). */
-  find?: { query: string; total: number; matches: FoundNode[]; code: CodeMatch[] };
+  /**
+   * total = matches (layout nodes) + code (every other value of the config) +
+   * keys (object keys containing the query). `alsoIn`: other nodes whose text
+   * contains a query that was an exact id or component name.
+   */
+  find?: { query: string; total: number; matches: FoundNode[]; alsoIn?: string[]; code: CodeMatch[]; keys?: KeyMatch[] };
   varDetail?: VarDetail | null;
   httpDetail?: HttpCallDetail | null;
   recursive?: {
@@ -575,9 +451,17 @@ const command: CommandModule<ShowArgs, ShowData> = {
     if (includeHttp) data.http = httpRows(page, flags.fields);
     if (includeComponents) data.components = componentLines(componentTree(page.layout));
     if (flags.find) {
-      const matches = findNodes(page, flags.find);
+      const { matches, alsoIn } = searchNodes(page, flags.find);
       const code = findInCode(page, flags.find);
-      data.find = { query: flags.find, total: matches.length + code.length, matches, code };
+      const keys = findKeys(page, flags.find);
+      data.find = {
+        query: flags.find,
+        total: matches.length + code.length + keys.length,
+        matches,
+        ...(alsoIn.length ? { alsoIn } : {}),
+        code,
+        ...(keys.length ? { keys } : {}),
+      };
     }
 
     if (flags.varDetail) {
@@ -791,12 +675,15 @@ const command: CommandModule<ShowArgs, ShowData> = {
       if (data.find.matches.length === 0) ui.text("None.");
       else {
         ui.table(
-          ["Id", "Component", "Label", "Path"],
-          data.find.matches.map((m) => [m.id, m.component, m.label ?? "", m.path]),
+          ["Id", "Component", "Label", "Path", "Found in"],
+          data.find.matches.map((m) => [m.id, m.component, m.label ?? "", m.path, m.match === "text" ? truncate(m.fields?.join(", ") ?? "label", 80) : m.match]),
         );
         ui.info('Edit by id: {"nodes":{"update":[{"id":"<id>","props":{…}}]}} in `wi-impl pd save --overlay`.');
       }
-      ui.section(`Variables, event handlers and HTTP calls matching "${data.find.query}" (${data.find.code.length})`);
+      if (data.find.alsoIn) {
+        ui.info(`"${data.find.query}" is an exact ${data.find.matches[0]!.match}; ${data.find.alsoIn.length} other node(s) contain it as text: ${data.find.alsoIn.join(", ")}`);
+      }
+      ui.section(`Variables, event handlers, HTTP calls and other config matching "${data.find.query}" (${data.find.code.length})`);
       if (data.find.code.length === 0) ui.text("None.");
       else {
         ui.table(
@@ -809,6 +696,10 @@ const command: CommandModule<ShowArgs, ShowData> = {
             truncate(m.text, 80),
           ]),
         );
+      }
+      if (data.find.keys) {
+        ui.section(`Config keys containing "${data.find.query}" (${data.find.keys.length})`);
+        ui.table(["Key", "Count", "First path"], data.find.keys.map((k) => [k.key, k.count, k.path]));
       }
     }
 
@@ -968,6 +859,10 @@ const command: CommandModule<ShowArgs, ShowData> = {
           if (v.readByBindings.length > 0) {
             ui.text(`  → read by ${v.readByBindings.length} binding(s): ${v.readByBindings.slice(0, 3).map((r) => `${r.tagName}#${r.nodeId}.${r.prop}`).join(", ")}${v.readByBindings.length > 3 ? "…" : ""}`);
           }
+          const codeRefs = (refs: VarGraphEntry["readByCode"]) =>
+            `${refs.slice(0, 3).map((r) => `${r.where} ${r.name} ${r.field}`).join(", ")}${refs.length > 3 ? "…" : ""}`;
+          if (v.writtenByCode.length > 0) ui.text(`  ← written by ${v.writtenByCode.length} code field(s): ${codeRefs(v.writtenByCode)}`);
+          if (v.readByCode.length > 0) ui.text(`  → read by ${v.readByCode.length} code field(s): ${codeRefs(v.readByCode)}`);
           if (v.readByHttpTriggers.length > 0) {
             ui.text(`  → triggers HTTP: ${v.readByHttpTriggers.map((t) => `#${t.callIndex} ${t.callLabel}`).join(", ")}`);
           }
@@ -977,10 +872,11 @@ const command: CommandModule<ShowArgs, ShowData> = {
           if (v.derivedFrom.length > 0) {
             ui.text(`  ← derived from: ${v.derivedFrom.join(", ")}`);
           }
-          const isDead =
-            v.writtenByHttp.length + v.writtenByEvents.length === 0 &&
-            v.readByBindings.length + v.readByHttpTriggers.length + v.derivedDependents.length === 0;
-          if (isDead) ui.text(`  ⚠ dead — no writers AND no readers`);
+          if (v.dead) ui.text("  ⚠ dead — no writers, no readers, not mentioned anywhere else in the page config");
+          else if (v.noKnownReader) {
+            const why = v.mentionedAt ? `mentioned at ${v.mentionedAt.join(", ")}` : v.sideEffect ? "it runs for its side effect" : "only written";
+            ui.text(`  ? no known reader (${why})`);
+          }
         }
       }
     }

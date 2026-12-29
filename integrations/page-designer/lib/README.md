@@ -16,16 +16,18 @@ Everything the `wi-impl pd` commands share. Other packages may import any module
 | `ad-refs.ts` | Slim index of every `/chain/execute/<uuid>` call in PAGE drafts, published pages and components (fresh 1 h, kept 7 days as the fallback when a listing fails); read by `wi-impl ad callers --pd` |
 | `analyzer.ts` | Recursive walk (`analyze`, `find-ad-methods -r`, `show -r`): components used, AD ids, `--compliance` |
 | `cache.ts` | Env-scoped page-config cache (`~/.wi-impl/cache/pages/<env>/<id>.json`, core `PAGE_CACHE_DIR`) with stale-while-revalidate; `wi-impl migrate run` evicts its target env's entries |
+| `config-walk.ts` | `walkConfig`: one walk over the whole raw config (every value with its owner and nearest node, every key, every event handler with the variable it fills); `variableRefs`: the variables a string reads and writes |
 | `draft-guard.ts` | Draft/published pairing through `referenceId` |
 | `edit.ts` | Write-pipeline helpers: `resolveWriteTarget`, `fetchFresh`, `fetchPublishedBaseline`, `gateValidation`, `versionDrift`, `requireConfirmation`, `logIntent`, `readJsonFile` |
-| `extract.ts` | Read views over a page: `show` sections, `findNodes` (layout) and `findInCode` (variables, derived and generated code, HTTP calls, event handlers), `eventHandlers` (every handler with the variable it fills), `varDetail` (with `writers`), `errorVariables`, `hostIdsOf`, `adIdsOf`, `childComponentNames` |
-| `form-config.ts` | Form-builder configs (a generated variable an `exp-form-builder` binds with `[formConfig]`): `formConfigs` (variable, builder nodes, parsed `layoutConfig` trees), `formRefs` (variables their handlers and bindings write / read), `targetVariable` |
+| `extract.ts` | Read views over a page: `show` sections, `searchNodes` (layout), `findInCode` (everything else in the config) and `findKeys`, `inputsOf` (an HTTP call's inputs), `varDetail` (with `writers`), `errorVariables`, `hostIdsOf`, `adIdsOf`, `childComponentNames` |
+| `form-config.ts` | Form-builder configs (a generated variable an `exp-form-builder` binds with `[formConfig]`): `formConfigs` (variable, builder nodes, parsed `layoutConfig` trees), `targetVariable` |
 | `lock.ts` | `withLock` and the manual-lock record (`~/.wi-impl/pd-locks/<env>.json`) |
 | `page-dependencies.ts` | Entity resolution + phrase-key checks for `page-deps` / `translations` |
 | `page-diff.ts` | The one diff engine: `diffPages`, `editSummary`, `differingPaths` |
 | `page-finder.ts` | The `find` index (7 days) and fuzzy search; `collapsePairs` hides a PUBLISHED row whose draft is listed |
 | `resolver.ts`, `url-parser.ts` | `<input>` (URL, id, name) → fetched page; the entity type comes from the server. `version` reads the draft or published copy (via `referenceId`), `resolvedAs` says which was read; `nameFromEnv` resolves an id missing on this env by its name from another |
 | `snapshot.ts` | Normalized snapshots and `--compare` |
+| `var-graph.ts` | `buildVarGraph` (`show --var-graph`): readers and writers per variable; `dead` only when nothing else in the config mentions the name |
 
 ## Read path
 

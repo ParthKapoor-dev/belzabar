@@ -8,7 +8,7 @@ import { runCommand, scratchDir } from "@belzabar/core/testing";
 import snapshot from "../../commands/snapshot/index";
 import { parsePage } from "../../lib/parser/index";
 import { applyOverlay, withConfiguration } from "../../lib/serialize/index";
-import { findNodes } from "../../lib/extract";
+import { searchNodes } from "../../lib/extract";
 import {
   compareSnapshots,
   denormalizeValue,
@@ -56,7 +56,7 @@ describe("normalization", () => {
     const orig = parsePage(raw);
     expect(rebuilt.variables.map((x) => x.name)).toEqual(orig.variables.map((x) => x.name));
     expect(rebuilt.httpRequests.map((h) => h.callId)).toEqual(orig.httpRequests.map((h) => h.callId));
-    expect(findNodes(rebuilt, "exp-layout-dialog").map((n) => n.id)).toEqual(findNodes(orig, "exp-layout-dialog").map((n) => n.id));
+    expect(searchNodes(rebuilt, "exp-layout-dialog").matches.map((n) => n.id)).toEqual(searchNodes(orig, "exp-layout-dialog").matches.map((n) => n.id));
   });
 });
 
@@ -72,7 +72,7 @@ describe("compareSnapshots (semantic)", () => {
   });
 
   test("variable / node / style / entity changes are named", () => {
-    const node = findNodes(page, "labelSaveAndExit").find((m) => m.component === "span")!;
+    const node = searchNodes(page, "labelSaveAndExit").matches.find((m) => m.component === "span")!;
     const live = snapshotOf({
       ...edited(raw, {
         variables: { update: [{ name: "selectFirst", initialValue: "x" }] },
@@ -95,7 +95,7 @@ describe("compareSnapshots (semantic)", () => {
     expect(c.childrenReordered).toEqual([page.layout.nodeId]);
     expect(c.changes).toEqual({});
     // move one node to the root (same id, same props): nodesMoved, not add/remove
-    const target = findNodes(page, "labelSaveAndExit").find((m) => m.component === "span")!;
+    const target = searchNodes(page, "labelSaveAndExit").matches.find((m) => m.component === "span")!;
     const inner2 = JSON.parse(raw.configuration as string);
     const detach = (n: { children?: Array<{ id?: string }> }): unknown => {
       const i = (n.children ?? []).findIndex((c) => c.id === target.id);

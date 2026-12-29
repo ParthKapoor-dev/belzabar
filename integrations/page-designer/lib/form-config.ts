@@ -6,7 +6,7 @@
 // (fields; some carry a `layoutConfig` node tree of their own), action
 // buttons, event handlers (`events: {valueChange: [[target, code, filter]]}`)
 // and two-way `[(value)]` bindings. `show --var-graph / --node / --find /
-// --var-detail` read them through this module. Pure.
+// --var-detail` read them through this module and `config-walk.ts`. Pure.
 
 import { isObj } from "@belzabar/core";
 import { parseLayout, walkParsed } from "./parser/nodes";
@@ -84,60 +84,4 @@ export function formConfigs(page: HydratedPage): FormConfig[] {
     });
   });
   return out;
-}
-
-interface FormRef {
-  /** The page variable written or read. */
-  variable: string;
-  /** The form config it is in. */
-  form: string;
-  /** The nearest node id (or field name) around it. */
-  nodeId: string;
-  /** `event:<name>` (handler target), `[(value)]` (two-way binding) or the prop holding a `{%var%}` binding. */
-  via: string;
-  /** Config path of the handler list / prop. */
-  path: string;
-}
-
-const BINDING = /\{%\s*([\w$]+)/g;
-
-/** Variables written (event handler targets, `[(value)]`) and read (`{%var%}` bindings) inside every form. */
-export function formRefs(page: HydratedPage, forms = formConfigs(page)): { writes: FormRef[]; reads: FormRef[] } {
-  const writes: FormRef[] = [];
-  const reads: FormRef[] = [];
-  for (const f of forms) {
-    const walk = (v: unknown, path: string, nodeId: string): void => {
-      if (Array.isArray(v)) {
-        v.forEach((x, i) => walk(x, sub(path, i), nodeId));
-        return;
-      }
-      if (!isObj(v)) return;
-      const here =
-        typeof v.id === "string" && typeof v.name === "string" ? v.id : typeof v.name === "string" && v.name.startsWith("__") ? v.name : nodeId;
-      for (const [k, x] of Object.entries(v)) {
-        const at = sub(path, k);
-        if (k === "events" && isObj(x)) {
-          for (const [ev, handlers] of Object.entries(x)) {
-            if (!Array.isArray(handlers)) continue;
-            for (const h of handlers) {
-              const target = targetVariable(Array.isArray(h) ? h[0] : null);
-              if (target) writes.push({ variable: target, form: f.variable, nodeId: here, via: `event:${ev}`, path: sub(at, ev) });
-            }
-          }
-          continue;
-        }
-        if (typeof x === "string") {
-          if (k === "[(value)]") {
-            const target = targetVariable(x);
-            if (target) writes.push({ variable: target.split(/[.[\s]/)[0]!, form: f.variable, nodeId: here, via: k, path: at });
-          }
-          for (const m of x.matchAll(BINDING)) reads.push({ variable: m[1]!, form: f.variable, nodeId: here, via: k, path: at });
-          continue;
-        }
-        walk(x, at, here);
-      }
-    };
-    walk(f.initialValue, `${f.path}.initialValue`, f.builderNodeIds[0] ?? f.variable);
-  }
-  return { writes, reads };
 }
