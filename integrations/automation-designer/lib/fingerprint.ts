@@ -222,12 +222,13 @@ function decoded(v: unknown): unknown {
 /**
  * Fields whose default is serialised by one env / endpoint and omitted by
  * another (live dev vs qa history: `encodedBase64:false` on every
- * input in qa only). The default value is dropped so absent == default.
+ * input in qa only; `thisExactly:false` on the inputs of qa's bodies). The default value is dropped so absent == default.
  */
 const DEFAULT_VALUES: Readonly<Record<string, unknown>> = {
   encodedBase64: false,
   runAsync: false,
   required: false,
+  thisExactly: false,
 };
 
 /**

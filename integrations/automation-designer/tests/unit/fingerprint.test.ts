@@ -279,6 +279,9 @@ describe("fingerprint across environments", () => {
     expect(withChange((jd) => (jd.steps[0].inputs[0].properties[0].value = "select 2"))).not.toBe(base);
     expect(withChange((jd) => ((jd.steps[1].properties ??= {}).runAsync = true))).not.toBe(base);
     expect(withChange((jd) => (jd.steps[0].inputs[0].encodedBase64 = true))).not.toBe(base);
+    // qa stores thisExactly:false on every input, dev omits it
+    expect(withChange((jd) => { jd.steps[0].inputs[0].thisExactly = false; jd.steps[0].inputs[0].properties[0].thisExactly = false; })).toBe(base);
+    expect(withChange((jd) => (jd.steps[0].inputs[0].thisExactly = true))).not.toBe(base);
   });
 
   test("the V2 GET of a published method matches its own history body (fieldCode, service spelling)", () => {
