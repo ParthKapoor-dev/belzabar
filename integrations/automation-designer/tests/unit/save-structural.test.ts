@@ -92,6 +92,19 @@ describe("step placement: positions are the fetched draft's", () => {
     }
   });
 
+  test("an op named like an Object.prototype member is an unknown op", () => {
+    for (const op of ["constructor", "toString"]) expect(code(() => plan(live, [{ op }]))).toBe("AD_OVERLAY_UNKNOWN_KEY");
+  });
+
+  test("an unresolved service names the split that resolves", () => {
+    const c = catalog();
+    c.contracts.set("Nope/svc.missing", null);
+    c.suggestions = new Map([["Nope/svc.missing", "Nope.svc/missing"]]);
+    let message = "";
+    try { planV2Overlay(live, { ops: [{ op: "add-step", step: { service: "Nope/svc.missing" } }] }, { catalog: c }); } catch (e) { message = JSON.stringify((e as CliError).details) + (e as Error).message; }
+    expect(message).toContain("Nope.svc/missing");
+  });
+
   test("unknown op / op field / step field → AD_OVERLAY_UNKNOWN_KEY", () => {
     expect(code(() => plan(live, [{ op: "rename-step", step: 1 }]))).toBe("AD_OVERLAY_UNKNOWN_KEY");
     expect(code(() => plan(live, [{ op: "remove-step", step: 1, why: "x" }]))).toBe("AD_OVERLAY_UNKNOWN_KEY");

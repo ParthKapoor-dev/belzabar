@@ -13,6 +13,14 @@ export function asObj(v: unknown): Obj | null {
   return isObj(v) ? v : null;
 }
 
+/**
+ * `map[key]` for a key that comes from outside (a user, a file, the server): a plain
+ * object also answers `toString`, `constructor`, … with Object.prototype's members.
+ */
+export function own<T>(map: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
 /** A non-blank string, trimmed; otherwise undefined. */
 export function str(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;

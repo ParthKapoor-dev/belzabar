@@ -24,7 +24,7 @@ Source of `@belzabar/core`. `index.ts` re-exports every runtime module below;
 | `cache.ts` | `Cache<T>`: env-scoped JSON file cache with soft/hard TTL; shared lifetimes |
 | `swr.ts` | Stale-while-revalidate: refresh locks and the detached `--force` re-run |
 | `finder-index.ts` | `finderIndexStore(name)`: the per-env on-disk index behind the AD and PD finders |
-| `guards.ts` | Wire-JSON value guards: `isObj`, `asObj`, `str`, `strOrNull`, `num`, `numLike` |
+| `guards.ts` | Wire-JSON value guards: `isObj`, `asObj`, `str`, `strOrNull`, `num`, `numLike`; `own(map, key)`, the lookup for a key that comes from outside (never matches `toString`, `constructor`, …) |
 | `search.ts` | Fuzzy scoring for the finders: `scoreText`, `normalizeSearchText`, `tokenize`, `containsWordStart`, `levenshtein`, `dedupeBy` |
 | `json-input.ts` | `readJsonInput` / `readJsonInputSync`: user JSON files with the caller's error codes |
 | `verbose.ts` | `vlog` / `vtime`: redacted stderr debug lines when `WI_IMPL_VERBOSE=1` (`-v`) |

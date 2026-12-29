@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asObj, dedupeBy, isObj, levenshtein, normalizeSearchText, num, numLike, scoreText, str, strOrNull, suggest } from "../src";
+import { asObj, dedupeBy, isObj, levenshtein, normalizeSearchText, num, numLike, own, scoreText, str, strOrNull, suggest } from "../src";
 
 describe("guards", () => {
   test("isObj / asObj accept plain objects only", () => {
@@ -16,6 +16,12 @@ describe("guards", () => {
     expect(str(1)).toBeUndefined();
     expect(strOrNull(" b")).toBe("b");
     expect(strOrNull("")).toBeNull();
+  });
+
+  test("own never answers with an Object.prototype member", () => {
+    const map: Record<string, string> = { a: "x" };
+    expect(own(map, "a")).toBe("x");
+    for (const k of ["toString", "constructor", "__proto__"]) expect(own(map, k)).toBeUndefined();
   });
 
   test("num is strict, numLike parses numeric strings", () => {

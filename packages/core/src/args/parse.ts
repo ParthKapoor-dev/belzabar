@@ -25,6 +25,7 @@ import {
   type SubcommandsSpec,
 } from "./spec";
 import { levenshtein } from "../search";
+import { own } from "../guards";
 
 const FLAG_LIKE = /^-{1,2}[A-Za-z]/;
 
@@ -340,7 +341,7 @@ export function defineSubcommands<const M extends SubcommandsSpec>(
     parse(argv: readonly string[]): ParsedSubcommand<M> {
       const first = argv[0];
       const resolved =
-        first === undefined ? undefined : Object.hasOwn(subcommands, first) ? first : options.aliases?.[first];
+        first === undefined ? undefined : Object.hasOwn(subcommands, first) ? first : own(options.aliases ?? {}, first);
       if (resolved !== undefined) {
         return { subcommand: resolved, ...parseWithSpec(subcommands[resolved]!, argv.slice(1)) } as ParsedSubcommand<M>;
       }

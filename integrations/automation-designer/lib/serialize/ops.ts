@@ -26,12 +26,13 @@ import {
   expandField,
   mergeField,
   splitService,
+  unresolvedService,
   Problems,
   STEP_SET_KEYS,
   type FieldKind,
   type ServiceCatalog,
 } from "./compact";
-import { isObj, type Obj } from "@belzabar/core";
+import { isObj, own, type Obj } from "@belzabar/core";
 import type { ContractInput } from "../validate/online";
 
 export const OP_NAMES = [
@@ -156,11 +157,12 @@ export function applyStructuralOps(
     }
     const op = raw.op;
     const fieldOp = FIELD_OP.exec(op);
-    if (!OP_KEYS[op] && !fieldOp) {
+    const opKeys = own(OP_KEYS, op);
+    if (!opKeys && !fieldOp) {
       p.unknown.push(`${where}.op=${op}`);
       return;
     }
-    if (OP_KEYS[op]) for (const k of Object.keys(raw)) if (!OP_KEYS[op]!.has(k)) p.unknown.push(`${where}.${k}`);
+    if (opKeys) for (const k of Object.keys(raw)) if (!opKeys.has(k)) p.unknown.push(`${where}.${k}`);
 
     if (op === "add-step") {
       const step = expandCompactStep(raw.step, catalog, `${where}.step`, p);
@@ -305,7 +307,7 @@ function retarget(step: V2Step, given: unknown, catalog: ServiceCatalog, where: 
     return [];
   }
   if (contract === null) {
-    p.drop(where, `${name} does not resolve to an automation API (404 on save); check with \`wi-impl ad services --search\``);
+    p.drop(where, unresolvedService(name, catalog));
     return [];
   }
   const changed = [`service ${from} → ${name}`];

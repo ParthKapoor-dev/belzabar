@@ -76,7 +76,7 @@ export function planCaseRestores(before: unknown, after: unknown): CaseRestore[]
     }
     const want = structuredClone(file);
     for (const k of Object.keys(want.inputs)) {
-      if (k in cur.file.inputs || declared.has(k)) continue;
+      if (Object.hasOwn(cur.file.inputs, k) || declared.has(k)) continue;
       delete want.inputs[k];
       if (want.inputExtras) delete want.inputExtras[k];
     }

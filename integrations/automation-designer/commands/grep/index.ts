@@ -89,7 +89,7 @@ const command: CommandModule<GrepArgs, GrepData> = {
       throw new CliError(`--in takes a comma list of ${GREP_KINDS.join(", ")} (or all); got '${flags.in}'.`, { code: "INVALID_VALUE" });
     }
     const includes = list(flags.include);
-    const badInclude = includes.filter((k) => !(k in GREP_INCLUDES));
+    const badInclude = includes.filter((k) => !Object.hasOwn(GREP_INCLUDES, k));
     if (badInclude.length || (flags.include !== undefined && includes.length === 0)) {
       throw new CliError(`--include takes a comma list of ${Object.keys(GREP_INCLUDES).join(", ")}; got '${flags.include}'.`, { code: "INVALID_VALUE" });
     }

@@ -30,6 +30,8 @@ beforeEach(() => {
     [`GET ${API}/db_service/automation-apis/select`]: fixture(`${ON}/api-db-select.json`),
     [`GET ${API}/db_service/auth`]: fixture(`${ON}/auth-db_service.json`),
     [`GET ${API}/Helpers.JSON/automation-apis/fetchKeyValue`]: { id: 1, uuid: "4605d60e0435b82a15308a648810bae8    ", automationUserInputs: [] },
+    [`GET ${API}/Helpers.Legacy/automation-apis/object.toString`]: { id: 7, uuid: "4605d60e0435b82a15308a648810bae7", automationUserInputs: [] },
+    [`GET ${API}/Helpers.Legacy.object/automation-apis/toString`]: respond({ status: 200, text: "" }),
     [`GET ${API}/Broken.Svc/automation-apis/echo`]: respond({ status: 503, text: "down" }),
     "POST /rest/api/automation/chain/test": () => testResponse(),
   }).install();
@@ -92,6 +94,14 @@ describe("L4 service lookup", () => {
     const r = await run(mutate((m) => { delete m.steps[0].automationAPIId; m.steps[0].methodName = "echoo"; }));
     expect(l4(r)).toEqual(["AD-SVC-001:error:steps[0].methodName"]);
     expect(r.layersRun).toContain("L4-service(1/2)");
+  });
+
+  test("a wrong split of a dotted name suggests the one that resolves; toString never becomes a function's source", async () => {
+    const r = await run(mutate((m) => { delete m.steps[0].automationAPIId; m.steps[0].serviceName = "Helpers.Legacy.object"; m.steps[0].methodName = "toString"; }));
+    expect(r.errors.find((e) => e.rule === "AD-SVC-001")!.message).toContain("Did you mean Helpers.Legacy/object.toString?");
+    const asked = ff.requests.map((q) => decodeURIComponent(new URL(q.url).pathname));
+    expect(asked).toContain(`${API}/Helpers.Legacy.object/automation-apis/toString`);
+    expect(asked.filter((p) => p.includes("native code"))).toEqual([]);
   });
 
   test("id and names disagree → AD-SVC-002 warn and the names' contract is not used", async () => {

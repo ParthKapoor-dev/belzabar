@@ -224,9 +224,9 @@ export function compareStepMappings(source: Obj, target: Obj): StepDifference[] 
       diffs.push({ step: a.step, callee: a.callee, note: `target step calls ${b.callee}` });
       continue;
     }
-    const missing = Object.keys(a.inputs).filter((k) => !(k in b.inputs));
-    const changed = Object.keys(a.inputs).filter((k) => k in b.inputs && b.inputs[k] !== a.inputs[k]);
-    const extra = Object.keys(b.inputs).filter((k) => !(k in a.inputs));
+    const missing = Object.keys(a.inputs).filter((k) => !Object.hasOwn(b.inputs, k));
+    const changed = Object.keys(a.inputs).filter((k) => Object.hasOwn(b.inputs, k) && b.inputs[k] !== a.inputs[k]);
+    const extra = Object.keys(b.inputs).filter((k) => !Object.hasOwn(a.inputs, k));
     if (missing.length + changed.length + extra.length === 0) continue;
     diffs.push({
       step: a.step,

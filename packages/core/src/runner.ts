@@ -12,6 +12,7 @@ import { printErr, prompts, renderHuman, renderLLM, setOutputMode, takeLibraryWa
 import { ui as theme, symbols, wordmark } from "./theme";
 import { verboseEnabled, vlog } from "./verbose";
 import { ENVELOPE_VERSION } from "./envelope";
+import { own } from "./guards";
 import { declaresFlag, suggest, type AnyArgsDef } from "./args";
 import { parseSelectPath, selectFromEnvelope, type Selection } from "./output/select";
 
@@ -103,7 +104,7 @@ export function suggestCommand(
       suggestion,
     };
   }
-  const synonym = synonyms[[sub, token].filter(Boolean).join(" ")];
+  const synonym = own(synonyms, [sub, token].filter(Boolean).join(" "));
   if (synonym) return { sentence: `Did you mean: ${qualify(synonym)}?`, suggestion: qualify(synonym) };
   const close = words.length === 1 ? suggest(token, known) : undefined;
   if (close) return { sentence: `Did you mean: ${prefix} ${close}?`, suggestion: `${prefix} ${close}` };

@@ -121,7 +121,7 @@ describe("ad show --compact", () => {
       `1 SQL db_service.data.read | when #{code} ne null | sql: select * from enrollment_stage_type where code = '#{code}'; | -> flatData[]→enrollment_stage_type_info, rowsImpacted→enrollment_stage_type_count | account ${acct}`,
     );
     expect(data.steps[1]).toStartWith("2 CODE(javascript) | when #{code} ne null | code: if('#{enrollment_stage_type_count}' != 0)");
-    expect(data.steps[3]).toBe("4 CALL Schools-Utilities.find.initials.from.string | when #{code} eq null | display_name=#{stage_name} | -> response→stage_name_initials");
+    expect(data.steps[3]).toBe("4 CALL Schools-Utilities/find.initials.from.string | when #{code} eq null | display_name=#{stage_name} | -> response→stage_name_initials");
     expect(data.in).toBe("code:STRING, stage_name:STRING, application_type:STRING");
     expect(data.blocks).toBeUndefined();
   });

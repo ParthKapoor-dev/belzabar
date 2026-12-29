@@ -6,7 +6,7 @@ import { decodeBase64Strict } from "../base64";
 import { jsonPath, stepKind, stepRef, walkInputs, DATA_TYPES } from "./schema";
 import { hasSpel, replaceSpelBlocks, scanSpel, stripStrings, type SpelIssue } from "./spel";
 import { arr, str, type Report, type StepRef } from "./types";
-import { isObj, str as nonBlank } from "@belzabar/core";
+import { isObj, own, str as nonBlank } from "@belzabar/core";
 
 const SQL_INPUT_KEYS = new Set(["queryString", "SQLQuery"]);
 
@@ -212,7 +212,8 @@ function basicRowsMismatch(rows: Array<Record<string, unknown>>, expr: string): 
     const field = nonBlank(item?.fieldCode);
     const op = isObj(row.operator) ? nonBlank(row.operator.value)?.toLowerCase() : undefined;
     if (field && !new RegExp(`#\\{\\s*${escapeRe(field)}\\b`).test(expr)) return `row field "${field}" is not in the expression`;
-    if (op && OPS[op] && !OPS[op].test(stripStrings(expr) ?? expr)) return `row operator "${op}" is not in the expression`;
+    const opPattern = op && own(OPS, op);
+    if (opPattern && !opPattern.test(stripStrings(expr) ?? expr)) return `row operator "${op}" is not in the expression`;
   }
   return undefined;
 }
@@ -247,12 +248,12 @@ function checkLoop(c: StepCtx): void {
   if (!rse) return;
   const type = str(rse.type)!;
   const at = (k: string) => c.at("properties", "repeatStepExecution", k);
-  const allowed = LOOP_KEYS[type];
+  const allowed = own(LOOP_KEYS, type);
   if (!allowed) {
     c.report({ rule: "LP1", message: `Loop type "${type}" is not recognised (${Object.keys(LOOP_KEYS).join(", ")}); the server drops an unknown loop.`, path: at("type"), step: c.ref, evidence: "v2_loop_bad_type: repeatStepExecution dropped, no loop" });
     return;
   }
-  for (const req of LOOP_REQUIRED[type] ?? []) {
+  for (const req of own(LOOP_REQUIRED, type) ?? []) {
     const v = rse[req];
     if (v === null || v === undefined || (typeof v === "string" && !v.trim())) {
       c.report({ rule: "LP2", message: `Loop ${type} is missing "${req}" (nothing to iterate over).`, path: at(req), step: c.ref, evidence: "v2_loop_io_missing_value: every run 500 getLoopExecutionSource() is null" });
@@ -461,8 +462,9 @@ function checkSql(c: StepCtx): void {
   if (op && verb && OP_VERBS[op] && !OP_VERBS[op]!.has(verb)) {
     c.report({ rule: "AD-SQL-003", message: `SQL starts with ${verb.toUpperCase()} but the step is db_service/data.${op}.`, path, step: c.ref, fix: `Use the data.${READ_VERBS.has(verb) ? "read" : verb === "insert" ? "add" : verb} service for this statement.` });
   }
-  if (/\?/.test(skel)) {
-    c.report({ rule: "Q1", message: "SQL contains a bare '?' (jsonb ?, ?|, ?&); platform-executed SQL treats it as a bind parameter and fails.", path, step: c.ref, fix: "Use @> (e.g. col @> '[\"x\"]'::jsonb) or jsonb_exists(col, 'x').", evidence: "given N parameters but expected 0" });
+  // `??` is the escaped operator: it reaches the database as `?` (so `??|`, `??&`); only an unpaired `?` is a bind marker.
+  if (skel.replace(/\?\?/g, "").includes("?")) {
+    c.report({ rule: "Q1", message: "SQL contains a bare '?' (jsonb ?, ?|, ?&); platform-executed SQL treats it as a bind parameter and fails.", path, step: c.ref, fix: "Double it (??, ??|, ??&), or use @> (e.g. col @> '[\"x\"]'::jsonb) or jsonb_exists(col, 'x').", evidence: "given N parameters but expected 0" });
   }
   if (/[‘’“”]/.test(skel) || /-»/.test(skel)) {
     c.report({ rule: "Q5", message: "SQL contains autoformat damage outside a string literal (curly quotes or '-»' for '->>').", path, step: c.ref, fix: "Retype the quotes as ' and the operator as ->>." });

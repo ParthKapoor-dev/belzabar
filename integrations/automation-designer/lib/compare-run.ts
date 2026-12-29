@@ -55,7 +55,7 @@ function dropPath(value: unknown, path: Seg[]): unknown {
     else copy[head] = dropPath(copy[head], rest);
     return copy;
   }
-  if (isObj(value) && typeof head === "string" && head !== "[]" && head in value) {
+  if (isObj(value) && typeof head === "string" && head !== "[]" && Object.hasOwn(value, head)) {
     const copy = { ...value };
     if (rest.length === 0) delete copy[head];
     else copy[head] = dropPath(copy[head], rest);

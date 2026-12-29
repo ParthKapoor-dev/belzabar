@@ -4,7 +4,7 @@
 //   GET /rest/api/automation-systems/{svc}/auth                    (db_service accounts: id + nickname)
 
 import { apiFetch, CliError, isObj, readJsonOrNull } from "@belzabar/core";
-import { fetchContractEntry } from "../validate/online";
+import { fetchContractEntry, suggestServiceSplit } from "../validate/online";
 import { compactService, emptyCatalog, splitService, type DbAccount, type ServiceCatalog } from "../serialize/compact";
 import { stepService } from "../serialize/ops";
 import type { V2MethodResponse, V2Step } from "../types/v2-wire";
@@ -64,6 +64,8 @@ export async function loadServiceCatalog(services: string[], opts: { fresh?: boo
     try {
       const { contract, cachedAt } = await fetchContractEntry(sm.service, sm.method, opts.fresh);
       cat.contracts.set(name, contract);
+      const split = contract ? null : await suggestServiceSplit(sm.service, sm.method);
+      if (split) (cat.suggestions ??= new Map()).set(name, split);
       if (cachedAt !== null) cat.cachedAt.set(name, cachedAt);
     } catch (e) {
       throw new CliError(`Could not look up ${name}: ${e instanceof Error ? e.message : String(e)}`, { code: "AD_API_ERROR", details: { service: name } });

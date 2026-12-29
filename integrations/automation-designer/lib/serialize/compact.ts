@@ -82,9 +82,17 @@ export interface ServiceCatalog {
   accounts: Map<string, DbAccount[]>;
   /** `"svc/method"` → when its contract was cached (absent: read online now). */
   cachedAt?: Map<string, number>;
+  /** An unresolved `"svc/method"` → the split of the same words that does resolve. */
+  suggestions?: Map<string, string>;
 }
 
 export const emptyCatalog = (): ServiceCatalog => ({ contracts: new Map(), accounts: new Map() });
+
+/** Why an unresolved `"svc/method"` is refused, with the split that does resolve when there is one. */
+export function unresolvedService(name: string, catalog: ServiceCatalog): string {
+  const split = catalog.suggestions?.get(name);
+  return `${name} does not resolve to an automation API (404 on save)${split ? `; did you mean "${split}"?` : ""}; check with \`wi-impl ad services --search\``;
+}
 
 export function splitService(s: string): { service: string; method: string } | null {
   const i = s.indexOf("/");
@@ -812,7 +820,7 @@ export function expandCompactStep(given: unknown, catalog: ServiceCatalog, where
   }
   const contract = catalog.contracts.get(service);
   if (contract === null) {
-    p.drop(`${where}.service`, `${service} does not resolve to an automation API (404 on save); check with \`wi-impl ad services --search\`. A method that was never published has no automation API until its first publish: publish the callee first (\`wi-impl ad find --exact <name>\` shows its apiUuid once it has one)`);
+    p.drop(`${where}.service`, `${unresolvedService(service, catalog)}. A method that was never published has no automation API until its first publish: publish the callee first (\`wi-impl ad find --exact <name>\` shows its apiUuid once it has one)`);
     return null;
   }
   const isSql = sm.service === DB_SERVICE;

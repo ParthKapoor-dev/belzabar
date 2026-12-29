@@ -7,7 +7,7 @@
 // The `--fields a,b|all` helpers (parseFieldList / projectRow) live in core
 // (src/output/fields.ts).
 
-import { isEmptyValue } from "@belzabar/core";
+import { isEmptyValue, own } from "@belzabar/core";
 
 /** Recursively drop empty values (see isEmptyValue). Arrays keep their order; empty array items are dropped. */
 export function pruneEmpty<T>(value: T): T {
@@ -73,7 +73,7 @@ export function htmlToText(html: string): string {
   return html
     .replace(/<br\b[^<>]*>|<\/?(p|div|li|ul|ol)\b[^<>]*>/gi, " / ")
     .replace(HTML_TAG, "")
-    .replace(/&(#39|[a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m)
+    .replace(/&(#39|[a-z]+);/gi, (m, name: string) => own(ENTITIES, name.toLowerCase()) ?? m)
     .replace(/\s*\/\s*(\/\s*)+/g, " / ")
     .replace(/\s+/g, " ")
     .replace(/^\s*\/\s*|\s*\/\s*$/g, "")

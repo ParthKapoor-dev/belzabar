@@ -16,7 +16,7 @@
 import { decodeBase64Strict } from "./base64";
 import { abbreviate, htmlToText, oneLine } from "./compact";
 import type { HydratedMethod, MethodField, MethodOutput, ParsedStep, StepInput } from "./types/common";
-import { isObj, str, type Obj } from "@belzabar/core";
+import { isObj, own, str, type Obj } from "@belzabar/core";
 
 export type InputLabeler = (input: StepInput) => string | undefined;
 
@@ -121,7 +121,7 @@ export function stepGates(step: ParsedStep): string[] {
   const f = stepFacts(step);
   const out: string[] = [];
   if (f.when) out.push(`when ${f.when}`);
-  if (f.loop) out.push(`loop ${f.loop.type ? LOOP_SHORT[f.loop.type] ?? f.loop.type : "loop"}${f.loop.over ? ` ${f.loop.over}` : ""}${f.loop.parallel ? " parallel" : ""}${f.loop.v1Only ? " (v1 only)" : ""}`);
+  if (f.loop) out.push(`loop ${f.loop.type ? own(LOOP_SHORT, f.loop.type) ?? f.loop.type : "loop"}${f.loop.over ? ` ${f.loop.over}` : ""}${f.loop.parallel ? " parallel" : ""}${f.loop.v1Only ? " (v1 only)" : ""}`);
   if (f.exitIf) out.push(`exit-if ${f.exitIf}${f.exitIfCode ? ` → ${f.exitIfCode}` : ""}`);
   if (f.exitOnFailure) out.push(`exit-on-fail${f.exitCode ? ` ${f.exitCode}` : ""}`);
   if (f.async) out.push("async");
@@ -192,11 +192,10 @@ const FULL_HINT = "use --full";
 /** A callee category by any of its spellings (name, label, alias such as `Schools - Utilities`). */
 export type CategoryResolver = (service: string) => { name: string; uuid?: string } | undefined;
 
-/** `identityForStep` with the callee's canonical category name (D36). */
-export function canonicalIdentity(step: ParsedStep, categoryOf?: CategoryResolver): string {
-  if (step.serviceName && step.methodName && categoryOf) {
-    const c = categoryOf(step.serviceName);
-    if (c) return `${c.name}.${step.methodName}`;
+/** `identityForStep` with the callee's canonical category name (D36); `sep` joins category and method. */
+export function canonicalIdentity(step: ParsedStep, categoryOf?: CategoryResolver, sep: "." | "/" = "."): string {
+  if (step.serviceName && step.methodName) {
+    return `${categoryOf?.(step.serviceName)?.name ?? step.serviceName}${sep}${step.methodName}`;
   }
   return identityForStep(step);
 }
@@ -292,7 +291,8 @@ export function compactStepLine(step: ParsedStep, opts: CompactOptions = {}): st
   const valueChars = opts.valueChars ?? 60;
   const cut = (t: string, max: number) => abbreviate(t, max, FULL_HINT);
   const parts: string[] = [];
-  const ident = step.kind === "SQL" || step.kind === "EXISTING_SERVICE" || step.kind === "UNKNOWN" ? canonicalIdentity(step, opts.categoryOf) : "";
+  // A called method as `Category/method` (both may hold dots): the spelling `service` takes in a step spec.
+  const ident = step.kind === "SQL" || step.kind === "EXISTING_SERVICE" || step.kind === "UNKNOWN" ? canonicalIdentity(step, opts.categoryOf, step.kind === "EXISTING_SERVICE" ? "/" : ".") : "";
   // `SQL db_service.data.read` already names the operation; `SQL(read)` only when the service is unresolved.
   let head = `${step.orderIndex} ${step.kind === "SQL" && ident ? "SQL" : kindLabel(step)}`;
   if (ident) head += ` ${ident}`;
@@ -305,7 +305,7 @@ export function compactStepLine(step: ParsedStep, opts: CompactOptions = {}): st
   const f = stepFacts(step);
   if (f.when) parts.push(`when ${f.when}`);
   if (f.loop) {
-    const t = f.loop.type ? LOOP_SHORT[f.loop.type] ?? f.loop.type : "loop";
+    const t = f.loop.type ? own(LOOP_SHORT, f.loop.type) ?? f.loop.type : "loop";
     parts.push(`loop ${t}${f.loop.over ? ` ${f.loop.over}` : ""}${f.loop.counter ? ` as ${f.loop.counter}` : ""}${f.loop.parallel ? " parallel" : ""}${f.loop.v1Only ? " (v1 only)" : ""}`);
   }
 
@@ -458,7 +458,7 @@ function storyStepWhat(step: ParsedStep, full: boolean): string {
   if (desc) bits.push(desc);
   const f = stepFacts(step);
   if (f.when) bits.push(`only when ${f.when}`);
-  if (f.loop) bits.push(`repeats ${f.loop.type ? LOOP_SHORT[f.loop.type] ?? f.loop.type : "loop"}${f.loop.over ? ` over ${f.loop.over}` : ""}`);
+  if (f.loop) bits.push(`repeats ${f.loop.type ? own(LOOP_SHORT, f.loop.type) ?? f.loop.type : "loop"}${f.loop.over ? ` over ${f.loop.over}` : ""}`);
   const outs = (step.outputs ?? []).map((o) => {
     const raw = isObj(o.raw) ? o.raw : {};
     return str(raw.fieldCode) ?? o.code;

@@ -78,6 +78,7 @@ const L2: Row[] = [
   { rule: "AD-SQL-003", severity: "warn", why: "UPDATE in data.read", bad: () => sql("update t set a = 1"), good: () => sql("with x as (select 1) select * from x") },
   { rule: "AD-SQL-004", severity: "warn", why: "#{…} spliced into SQL", bad: golden, good: () => sql("select 1 as one, :nm as nm") },
   { rule: "Q1", severity: "error", why: "bare jsonb ? operator", bad: () => sql("select * from t where tags ? 'x'"), good: () => sql("select * from t where tags @> '[\"x\"]'::jsonb and note = 'why?' -- really?") },
+  { rule: "Q1", severity: "error", why: "unpaired ? beside an escaped one", bad: () => sql("select * from t where tags ?? 'x' and tags ?| :k"), good: () => sql("select * from t where tags ?? 'x' and tags ??| :k and tags ??& :k") },
   { rule: "Q5", severity: "error", why: "curly quotes as SQL quotes", bad: () => sql("select * from t where code=’A’"), good: () => sql("select 'it’s' as t") },
   { rule: "Q5", severity: "error", why: "-» for ->>", bad: () => sql("select data-»'a' from t"), good: () => sql("select data->>'a' from t") },
   { rule: "Q5", severity: "warn", why: "en dash comment", bad: () => sql("select 1 –– note"), good: () => sql("select 1 -- note – fine") },
@@ -155,6 +156,11 @@ describe("false positives removed (C18, C19, C23)", () => {
     earlier.steps[0].properties.entryCondition = { expression: "#{name} ne null", expandedExpressions: null };
     expect(hasRule(earlier, "DUP1")).toBe(true);
   });
+});
+
+test("a name that is also an Object.prototype member is an unknown name, not a crash", () => {
+  expect(hasRule(mutate((m) => { m.steps[0].properties.repeatStepExecution = { type: "constructor", value: "2" }; }), "LP1")).toBe(true);
+  expect(() => found(entry("#{name} eq 'x'", [{ item: { fieldCode: "name" }, operator: { value: "constructor" }, value: "x" }]))).not.toThrow();
 });
 
 test("CC5 (deprecated executor) names the ad save op that fixes it (C10)", () => {

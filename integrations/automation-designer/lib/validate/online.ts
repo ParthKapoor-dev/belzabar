@@ -19,7 +19,7 @@
 // that and a step that did execute is reported.
 
 import { join } from "path";
-import { apiFetch, BELZ_CONFIG_DIR, Cache, Config, isObj, str as nonBlank } from "@belzabar/core";
+import { apiFetch, BELZ_CONFIG_DIR, Cache, Config, isObj, own, str as nonBlank } from "@belzabar/core";
 import { testMethodMultipart } from "../api/v1";
 import { jsonPath, stepKind, stepRef } from "./schema";
 import { arr, str, type FindingInput } from "./types";
@@ -100,7 +100,7 @@ export async function fetchContractEntry(service: string, method: string, fresh 
   const key = contractKey(service, method);
   const cached = fresh ? null : await contractCache.loadSwr(key);
   if (cached?.data.found && cached.data.contract) return { contract: cached.data.contract, cachedAt: cached.savedAt };
-  const uris = [method, URI_BY_LABEL[method]].filter((u, i, a): u is string => !!u && a.indexOf(u) === i);
+  const uris = [method, own(URI_BY_LABEL, method)].filter((u, i, a): u is string => !!u && a.indexOf(u) === i);
   for (const uri of uris) {
     const body = await getJson(`/rest/api/automation-systems/${encodeURIComponent(service)}/automation-apis/${encodeURIComponent(uri)}`);
     if (isObj(body) && (body.uuid || body.id)) {
@@ -111,6 +111,22 @@ export async function fetchContractEntry(service: string, method: string, fresh 
   }
   await contractCache.invalidate(key); // a contract cached before the API went away
   return { contract: null, cachedAt: null };
+}
+
+/**
+ * For a name that does not resolve: the same dotted words split at another dot, when that
+ * is a real API (`Helpers.Legacy.object/toString` → `Helpers.Legacy/object.toString`).
+ * null when none is; a failed lookup only loses the suggestion.
+ */
+export async function suggestServiceSplit(service: string, method: string): Promise<string | null> {
+  const words = `${service}.${method}`.split(".");
+  const splits = words.slice(1).map((_, i) => ({ service: words.slice(0, i + 1).join("."), method: words.slice(i + 1).join(".") }));
+  const found = await Promise.all(
+    splits
+      .filter((s) => s.service !== service && s.service && s.method)
+      .map((s) => fetchContract(s.service, s.method).then((c) => (c ? `${s.service}/${s.method}` : null), () => null)),
+  );
+  return found.find((s) => s !== null) ?? null;
 }
 
 /** Drop a method's own cached contract (after `ad publish` changed its inputs or outputs, or gave it its first one). */
@@ -178,10 +194,11 @@ async function runOnlineHere(body: unknown, opts: OnlineOptions): Promise<{ find
       const contract = await fetchContract(svc, m);
       const apiId = trimLower(s.automationAPIId);
       if (!contract) {
+        const split = apiId ? null : await suggestServiceSplit(svc, m);
         findings.push(
           apiId
             ? { rule: "AD-SVC-002", message: `${svc}/${m} does not resolve to an automation API; the server uses automationAPIId instead (a bogus id fails the save with 500).`, path: at("methodName"), step: ref }
-            : { rule: "AD-SVC-001", message: `${svc}/${m} does not resolve to an automation API.`, path: at("methodName"), step: ref, fix: "Check the names with `wi-impl ad services --search` / `wi-impl ad child-info`. A method never published has no automation API until its first publish: publish the callee first.", evidence: "404 Automation API not found with serviceName - … methodName - …" },
+            : { rule: "AD-SVC-001", message: `${svc}/${m} does not resolve to an automation API.${split ? ` Did you mean ${split}?` : ""}`, path: at("methodName"), step: ref, fix: "Check the names with `wi-impl ad services --search` / `wi-impl ad child-info`. A method never published has no automation API until its first publish: publish the callee first.", evidence: "404 Automation API not found with serviceName - … methodName - …" },
         );
         continue;
       }

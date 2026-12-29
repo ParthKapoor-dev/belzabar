@@ -248,7 +248,7 @@ function projectWire(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
     if (BOOKKEEPING_KEYS.has(k) || NON_LOGIC_KEYS.has(k)) continue;
-    if (k in DEFAULT_VALUES && v === DEFAULT_VALUES[k]) continue;
+    if (Object.hasOwn(DEFAULT_VALUES, k) && v === DEFAULT_VALUES[k]) continue;
     // `databaseRead.account`: the env-local numeric account id as a string
     // ("149" in qa, "null" in dev for the same step). The account itself is
     // hashed by name via `accountConfiguration.name`.

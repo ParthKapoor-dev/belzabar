@@ -13,6 +13,8 @@
 // When neither applies the step stays EXISTING_SERVICE: never guess SQL/SpEL,
 // because the save guard only writes `sql`/`expression` into steps of that kind.
 
+import { own } from "@belzabar/core";
+
 /** The service a step calls. `system` is the automation-system name (`db_service`), `api` the API label (`data.read`). */
 export interface ServiceIdentity {
   system: string;
@@ -83,12 +85,12 @@ export function classifyService(id: ServiceIdentity | null | undefined): StepFam
   const systems = [id.system, id.systemLabel].filter((s): s is string => !!s).map((s) => s.trim().toLowerCase());
   const api = (id.api ?? "").trim().toLowerCase();
   if (systems.some((s) => SQL_SYSTEMS.has(s))) {
-    const operation = SQL_OPERATIONS[api];
+    const operation = own(SQL_OPERATIONS, api);
     if (operation) return { kind: "SQL", operation };
   }
   if (systems.some((s) => ECHO_SYSTEMS.has(s)) && api === "echo") return { kind: "SPEL_ECHO" };
   if (systems.some((s) => REDIS_SYSTEMS.has(s))) {
-    const k = REDIS_KINDS[api];
+    const k = own(REDIS_KINDS, api);
     if (k) return { kind: k };
   }
   return { kind: "EXISTING_SERVICE" };

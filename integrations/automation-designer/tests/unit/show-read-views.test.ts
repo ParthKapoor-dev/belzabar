@@ -183,10 +183,10 @@ describe("D36: callee categories are canonical", () => {
   });
   test("step lines and `callees` carry the canonical name and the api uuid", () => {
     const view = compactMethod(parsed(), { categoryOf: resolver });
-    expect(view.steps[1]).toStartWith("2 CALL Schools-Utilities.array.to.string");
+    expect(view.steps[1]).toStartWith("2 CALL Schools-Utilities/array.to.string");
     expect(view.callees).toContainEqual({ step: 2, category: "Schools-Utilities", categoryUuid: "cu", method: "array.to.string", apiUuid: "477fa1feedcc5ae84fa484b49a62a1a7" });
     expect(storyMarkdown(parsed(), { categoryOf: resolver })).toContain("| 2 | Schools-Utilities/array.to.string |");
-    expect(compactMethod(parsed()).steps[1]).toStartWith("2 CALL Schools - Utilities.array.to.string"); // no index: as on the wire
+    expect(compactMethod(parsed()).steps[1]).toStartWith("2 CALL Schools - Utilities/array.to.string"); // no index: as on the wire
   });
 });
 
