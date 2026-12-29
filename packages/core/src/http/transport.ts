@@ -11,6 +11,12 @@
 //     (both defaults) and WI_IMPL_HTTP_WRITE_TIMEOUT_MS (non-GET only). A timed-out
 //     non-GET is never retried and says it may still complete server-side.
 //     The same limit is an idle deadline on the body read;
+//     Bun's own fetch limit (300 s without a byte, reported as an abort) is
+//     switched off, so the stated deadline is the real one;
+//   - a GET/HEAD that times out on the default read limit is re-sent once on a
+//     new connection, with a notice (a stale connection hangs, the next answers
+//     at once). Not when the caller chose the limit (a short probe, a long
+//     operation) or it is over READ_RETRY_MAX_TIMEOUT_MS; writes never;
 //   - network failures mapped to CliError HTTP_NETWORK_ERROR (never an
 //     UNHANDLED_EXCEPTION);
 //   - a GET/HEAD answered 502/503/504 (a gateway between the app and us:
@@ -29,6 +35,9 @@ import { redactString } from "./redact";
 export const DEFAULT_HTTP_TIMEOUT_MS = 60_000;
 /** Default timeout for every other method (ms): the server executes work (tests, SQL, publish). */
 export const DEFAULT_HTTP_WRITE_TIMEOUT_MS = 300_000;
+
+/** A read whose limit is longer than this is not sent twice: the wait would double. */
+const READ_RETRY_MAX_TIMEOUT_MS = 120_000;
 
 /** A request still waiting for its answer after this long says so on stderr, then every SLOW_REPEAT_MS. */
 const SLOW_NOTICE_MS = 20_000;
@@ -161,15 +170,18 @@ async function fetchOnce(
         }, timeoutMs)
       : null;
 
+  const started = Date.now();
   const stop = vtime(label);
   const stopSlow = startSlowNotice(label, timeoutMs);
   try {
-    const res = await Promise.race([fetch(url, { ...init, signal: controller.signal }), timeoutPromise]);
+    const res = await Promise.race([fetch(url, { ...init, timeout: false, signal: controller.signal } as RequestInit), timeoutPromise]);
     stop();
     return timeoutMs > 0 ? withBodyDeadline(res, timeoutMs, controller, () => bodyTimeoutError(timeoutMs, label, method)) : res;
   } catch (err) {
     stop();
     if (timedOut) throw timeoutError(timeoutMs, label, method);
+    // The runtime gave up by itself (not our timer, not the caller): still a timeout, never "aborted".
+    if ((err as { name?: unknown } | null)?.name === "TimeoutError" && !callerSignal?.aborted) throw timeoutError(Date.now() - started, label, method);
     throw err;
   } finally {
     stopSlow();
@@ -253,16 +265,38 @@ export function setGatewayRetryDelayForTesting(ms?: number): void {
  * fetch() with the wi-impl transport policy. Resolves with any HTTP status (use
  * errors.ts to map non-OK responses); rejects only with CliError
  * (HTTP_TIMEOUT / HTTP_NETWORK_ERROR / HTTP_ABORTED). A GET/HEAD answered
- * 502/503/504 is re-sent once (the second answer is returned, whatever it is).
+ * 502/503/504 is re-sent once (the second answer is returned, whatever it is), and so
+ * is one that times out on the default read limit.
  */
 export async function httpRequest(url: string, init: HttpInit = {}): Promise<Response> {
-  const response = await requestOnce(url, init);
   const method = (init.method ?? "GET").toUpperCase();
+  let response: Response;
+  try {
+    response = await requestOnce(url, init);
+  } catch (err) {
+    if (!isRetryableTimeout(err, init, method)) throw err;
+    lifecycle.progress(`wi-impl: ${method} ${safeUrl(url)} got no answer in ${Math.round(defaultTimeoutMs(method) / 1000)}s; retrying once on a new connection…`);
+    try {
+      return await requestOnce(url, { ...init, keepalive: false });
+    } catch (again) {
+      if (again instanceof CliError && again.code === "HTTP_TIMEOUT") {
+        throw new CliError(again.message.replace(/^Request timed out/, "Request timed out twice (retried once), each time"), { code: again.code, details: again.details });
+      }
+      throw again;
+    }
+  }
   if (!GATEWAY_STATUSES.has(response.status) || (method !== "GET" && method !== "HEAD")) return response;
   lifecycle.notice(`${method} ${safeUrl(url)} answered ${response.status}; retrying once…`);
   await response.arrayBuffer().catch(() => undefined); // free the connection
   await sleep(gatewayRetryDelayMs);
   return requestOnce(url, init);
+}
+
+/** A read on the default limit that got no answer: see the header. */
+function isRetryableTimeout(err: unknown, init: HttpInit, method: string): boolean {
+  if (!(err instanceof CliError) || err.code !== "HTTP_TIMEOUT") return false;
+  if (method !== "GET" && method !== "HEAD") return false;
+  return init.timeoutMs === undefined && !init.signal?.aborted && defaultTimeoutMs(method) <= READ_RETRY_MAX_TIMEOUT_MS;
 }
 
 async function requestOnce(url: string, init: HttpInit): Promise<Response> {
@@ -277,7 +311,7 @@ async function requestOnce(url: string, init: HttpInit): Promise<Response> {
   try {
     response = await fetchOnce(prepared.url, prepared.init, timeoutMs, label, method);
   } catch (err) {
-    // CliError here = HTTP_TIMEOUT: never retried (a non-GET may still be running server-side).
+    // CliError here = HTTP_TIMEOUT: not retried here (httpRequest re-sends a read once; a non-GET may still be running server-side).
     if (err instanceof CliError) throw err;
     if (isAbortError(err)) {
       throw new CliError(`Request aborted: ${label}`, { code: "HTTP_ABORTED" });

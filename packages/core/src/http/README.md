@@ -8,7 +8,7 @@ never hand-roll them.
 
 | File | Contents |
 |------|----------|
-| `transport.ts` | `httpRequest` (timeouts, IPv4 pinning, safe retry, one retry of a read on 502/503/504), `defaultTimeoutMs`, `resolveTimeoutMs`, `isConnectPhaseError`, `singleFlight`, `createLimiter`, `sleep`, `isReplayableBody`; "still waiting" progress lines (`setSlowNoticeForTesting`) |
+| `transport.ts` | `httpRequest` (timeouts, IPv4 pinning, safe retry, one retry of a read on 502/503/504 or a default-limit timeout), `defaultTimeoutMs`, `resolveTimeoutMs`, `isConnectPhaseError`, `singleFlight`, `createLimiter`, `sleep`, `isReplayableBody`; "still waiting" progress lines (`setSlowNoticeForTesting`) |
 | `api.ts` | `apiFetch`: authenticated Expertly client |
 | `auth.ts` | Per-env sessions: `login`, `ensureSession`, `refreshSession`, `loadSession`, `jwtExpiry`, `isTokenExpired` |
 | `errors.ts` | Response → `CliError`: `httpError`, `apiError`, `ensureApiOk`, `expectJson`, `readJsonOrNull`, `expectFound`, `badJsonError`; safe bodies `summarizeBody`, `readBodySummary`, `readErrorBody`; a stopped env: `isEnvDownResponse`, `envUnavailableError` |
@@ -55,6 +55,12 @@ Sessions live in `sessions/<env>.json` (0600). Login uses the read timeout. Erro
   agent reading only stdout's envelope can tell a slow call from a hung one).
 - A timed-out non-GET carries `details.mayHaveCompleted: true, retryable: false`, says the
   operation may still complete on the server, and is **never** retried.
+- Bun's `fetch` has its own limit (300 s without a byte, thrown as a `TimeoutError`); it is
+  switched off (`timeout: false`), so a longer `timeoutMs` really applies. Should the runtime
+  still give up by itself, that is `HTTP_TIMEOUT` too, with the same `mayHaveCompleted`.
+- A GET/HEAD that gets no answer within the default read limit is re-sent once on a new
+  connection, announced on stderr in both modes. Not when the call set its own `timeoutMs` (a short
+  probe, a long operation) or the limit is over 120 s, and never for writes.
 - A timed-out read (and a timed-out login) adds `WARMING_UP_HINT`: an env that was just started
   or restarted may still be warming up, so retry in a minute.
 - Network failure → `HTTP_NETWORK_ERROR` (`details: {method, connectPhase, mayHaveCompleted,

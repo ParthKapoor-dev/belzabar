@@ -1,6 +1,6 @@
 // core/http: transport (timeout, DNS eviction), apiFetch (single-flight login,
 // 401 retry incl. FormData, headers), error mapping, redaction.
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, statSync } from "fs";
 import { apiFetch } from "../src/http/api";
 import { login, isTokenExpired, jwtExpiry } from "../src/http/auth";
@@ -111,6 +111,58 @@ describe("transport", () => {
     expect(err.code).toBe("HTTP_TIMEOUT");
     expect((err.details as any).mayHaveCompleted).toBe(true);
     expect(ff.calls("POST", "/chain/test").length).toBe(1);
+  });
+
+  describe("a read that times out on the default limit", () => {
+    let saved: string | undefined;
+    beforeEach(() => { saved = process.env.WI_IMPL_HTTP_TIMEOUT_MS; process.env.WI_IMPL_HTTP_TIMEOUT_MS = "20"; });
+    afterEach(() => { if (saved === undefined) delete process.env.WI_IMPL_HTTP_TIMEOUT_MS; else process.env.WI_IMPL_HTTP_TIMEOUT_MS = saved; });
+
+    test("is re-sent once: the second answer is returned", async () => {
+      let n = 0;
+      ff = fakeFetch({ "GET https://slow.test/g": () => (n++ === 0 ? new Promise(() => {}) : { ok: 1 }) }).install();
+      expect(await (await httpRequest("https://slow.test/g")).json()).toEqual({ ok: 1 });
+      expect(ff.requests.length).toBe(2);
+    });
+
+    test("fails after two silent attempts and says so", async () => {
+      ff = fakeFetch({ "GET https://slow.test/g": () => new Promise(() => {}) }).install();
+      const err = await caught(httpRequest("https://slow.test/g"));
+      expect(err.code).toBe("HTTP_TIMEOUT");
+      expect(err.message).toContain("timed out twice");
+      expect(ff.requests.length).toBe(2);
+    });
+
+    test("is sent once when the call set its own limit, the limit is long, or it is a write", async () => {
+      ff = fakeFetch({ "* https://slow.test/g": () => new Promise(() => {}) }).install();
+      await caught(httpRequest("https://slow.test/g", { timeoutMs: 20 }));
+      await caught(httpRequest("https://slow.test/g", { method: "POST", body: "{}" }));
+      expect(ff.requests.map((r) => r.method)).toEqual(["GET", "POST"]);
+      process.env.WI_IMPL_HTTP_TIMEOUT_MS = "600000";
+      ff.restore();
+      const original = globalThis.fetch;
+      let sent = 0;
+      globalThis.fetch = (async () => { sent++; throw new DOMException("The operation timed out.", "TimeoutError"); }) as any;
+      try {
+        expect((await caught(httpRequest("https://1.2.3.4/g"))).code).toBe("HTTP_TIMEOUT");
+        expect(sent).toBe(1);
+      } finally { globalThis.fetch = original; }
+    });
+  });
+
+  test("Bun's own fetch limit is off, and a TimeoutError it throws anyway is HTTP_TIMEOUT (a write may still complete)", async () => {
+    const original = globalThis.fetch;
+    const seen: unknown[] = [];
+    globalThis.fetch = (async (_u: string, init: any) => { seen.push(init.timeout); throw new DOMException("The operation timed out.", "TimeoutError"); }) as any;
+    try {
+      const err = await caught(httpRequest("https://1.2.3.4/run", { method: "POST", body: "{}", timeoutMs: 600_000 }));
+      expect(seen).toEqual([false]);
+      expect(err.code).toBe("HTTP_TIMEOUT");
+      expect(err.message).toContain("may still complete on the server");
+      expect(err.details).toMatchObject({ mayHaveCompleted: true, retryable: false });
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   test('timeoutMs: "none" waits past the default', async () => {
