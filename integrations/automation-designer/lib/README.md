@@ -60,8 +60,10 @@ Everything the `wi-impl ad` commands share. Other workspaces import it as
   (`switchedFromPublished: true`). It refuses with `PUBLISHED_NO_DRAFT` (create the draft in the
   UI), `STATE_UNKNOWN` (fails closed) or `REFERENCE_NOT_DRAFT`. A save body whose uuid resolves
   to PUBLISHED would silently overwrite production.
-- **Method refs.** Any uuid argument goes through `resolveMethodRef` from
-  `@belzabar/core/platform` (any uuid spelling or AD URL → 32 hex, else `INVALID_UUID`).
+- **Method refs.** Any uuid argument goes through `@belzabar/core/platform`: `resolveMethodRef`
+  when only its shape matters (argument parsing: else `INVALID_UUID`), and `resolveMethodUuid`
+  in `execute`, on the env being read, before the uuid is used. Some built-in methods' own uuid
+  is dashed or not hex. Compare and cache method uuids by `methodUuidKey`, never `toLowerCase()`.
 - **Fingerprints** compare V2 or history bodies only and cover logic only: descriptions
   (method summary/description, step and field descriptions) and every internal id, uuid or
   link (a callee's API output uuids, a method output's step link) are left out; a V1 callee's

@@ -1,7 +1,7 @@
 import { CliError, type CommandModule, defineArgs, isObj, ok, printErr } from "@belzabar/core";
 import { adApi } from "../../lib/api/index";
 import { resolveDraftTarget } from "../../lib/draft-guard";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { logIntent, requireConfirmation } from "../../lib/args/confirm";
 import { fingerprintMethod } from "../../lib/fingerprint";
@@ -108,7 +108,7 @@ const command: CommandModule<PublishArgs, PublishData> = {
     // A publish can take minutes: say what it is doing on stderr (also with --llm).
     const stage = (msg: string) => printErr(`[wi-impl ad publish] ${msg}`);
     const env = context.env.name;
-    const guard = await resolveDraftTarget(resolveMethodRef(uuid), "v1");
+    const guard = await resolveDraftTarget(await resolveMethodUuid(uuid), "v1");
     if (!guard.ok) {
       throw new CliError(guard.message, {
         code: `AD_DRAFT_GUARD_${guard.reason}`,

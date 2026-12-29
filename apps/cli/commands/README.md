@@ -20,8 +20,8 @@ needs beyond it.
 ## Behaviour notes
 
 - **cache** self-routes with `defineSubcommands` (default `invalidate`). Invalidation is a remote
-  write, so it needs an explicit `--env`; every argument must be a 32-hex or dashed uuid, else
-  `INVALID_UUID`, so a mistyped subcommand is never POSTed. `--all --yes` flushes a type
+  write, so it needs an explicit `--env`; every argument must be a 32-hex or dashed uuid, or a
+  built-in method's id, else `INVALID_UUID`, so a mistyped subcommand is never POSTed. `--all --yes` flushes a type
   org-wide. `prune-local` is `writesLocal` and a dry run unless `--yes`: it removes
   pre-env-scope flat cache files (never `method-finder` / `page-finder`, which are flat by
   design) and `.refresh/*.lock` files older than 10 minutes. `pruneLocalCache(dir, opts)` is

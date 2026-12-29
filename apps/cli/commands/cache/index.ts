@@ -17,7 +17,9 @@ import {
   CACHE_INVALIDATE_PATHS,
   clearServerCache,
   invalidateOnAllRoutes,
-  isEntityId,
+  canonicalUuid,
+  isDashedUuid,
+  isMethodId,
   type CacheClearRound,
   type CacheRouteResult,
 } from "@belzabar/core/platform";
@@ -130,18 +132,18 @@ function parseUuids(rest: string[]): string[] {
 }
 
 /**
- * Refuse anything that is not a uuid (32 hex chars, or the dashed 8-4-4-4-12 form): `invalidate` is the default
+ * Refuse anything that is not a uuid (32 hex chars, the dashed 8-4-4-4-12 form, or a built-in method's odd id): `invalidate` is the default
  * subcommand, so a mistyped subcommand (`wi-impl cache prune`) used to be POSTed
  * as the uuid "prune" and reported as a successful invalidation.
  */
 export function assertCacheUuids(uuids: string[]): void {
-  const bad = uuids.filter(u => !isEntityId(u));
+  const bad = uuids.filter(u => !isMethodId(u));
   if (bad.length === 0) return;
   const known = ["invalidate", "prune-local"];
   const looksLikeSubcommand = bad.length === 1 && uuids.length === 1 && /^[a-z][a-z-]*$/.test(bad[0]!);
   throw new CliError(
     `Invalid cache UUID${bad.length === 1 ? "" : "s"}: ${bad.map(b => `'${b.slice(0, 60)}'`).join(", ")}. ` +
-      `Expected 32 hex characters.` +
+      `Expected 32 hex characters (dashed is fine) or a built-in method's id.` +
       (looksLikeSubcommand ? ` Subcommands: ${known.join(", ")}.` : ""),
     { code: "INVALID_UUID", details: { invalid: bad, subcommands: known } },
   );
@@ -153,7 +155,8 @@ export function assertCacheUuids(uuids: string[]): void {
  * that deliberately (scope "all").
  */
 export function buildInvalidateBody(uuids: string[], type: string): { uuids: string[]; type: string } {
-  return { uuids: [...uuids], type };
+  // An entry is keyed by the exact uuid: a dashed one may be the method's own or the user's spelling, so send both.
+  return { uuids: [...new Set(uuids.flatMap(u => (isDashedUuid(u) ? [u, canonicalUuid(u)] : [u])))], type };
 }
 
 // ── prune-local: local filesystem cleanup, no network ──────────────────────

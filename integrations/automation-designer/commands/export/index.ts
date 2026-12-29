@@ -1,5 +1,5 @@
 import { CliError, defineArgs, ok, type CommandModule } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { adApi } from "../../lib/api/index";
 import { extractMethodNames } from "../import/index";
 
@@ -50,7 +50,7 @@ const command: CommandModule<ExportArgs, ExportData> = {
     let uuid: string | null = null;
     if ("id" in ref) id = ref.id;
     else {
-      uuid = ref.uuid;
+      uuid = await resolveMethodUuid(ref.uuid);
       const raw = await adApi.fetchRawMethod(uuid, "v1");
       if (typeof (raw as { id?: unknown }).id !== "number") {
         throw new CliError(`Method ${uuid} has no numeric chain id; cannot export it.`, { code: "METHOD_ID_UNKNOWN", details: { uuid } });

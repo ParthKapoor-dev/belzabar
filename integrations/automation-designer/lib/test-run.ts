@@ -6,6 +6,7 @@
 // runs a DRAFT and its PUBLISHED copy with identical inputs.
 
 import { CliError, isObj, own, readJsonOrNull } from "@belzabar/core";
+import { methodUuidKey } from "@belzabar/core/platform";
 import { testMethodMultipart } from "./api/v1";
 import { decodeBase64Strict } from "./base64";
 import { exactNumbers } from "./decimal";
@@ -453,8 +454,8 @@ export function diffOutputs(draft: Record<string, unknown>, published: Record<st
  * copy in `referenceId`, a PUBLISHED method names its draft there.
  */
 export function counterpart(method: HydratedMethod): { draftUuid: string; publishedUuid: string } | null {
-  const ref = (method.referenceId ?? "").trim().toLowerCase();
-  const own = method.uuid.trim().toLowerCase();
+  const ref = methodUuidKey(method.referenceId ?? "");
+  const own = methodUuidKey(method.uuid);
   if (!ref) return null;
   if (method.state === "DRAFT") return { draftUuid: own, publishedUuid: ref };
   if (method.state === "PUBLISHED") return { draftUuid: ref, publishedUuid: own };

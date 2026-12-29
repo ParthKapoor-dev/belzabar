@@ -86,6 +86,12 @@ describe("cache arg guard", () => {
     ).rejects.toThrow(/Invalid cache UUID/);
   });
 
+  test("a built-in method's odd id is accepted; a dashed uuid is sent both ways", () => {
+    expect(parse(["908068b2341J909rf45fcc4ce23123e"]).uuids).toEqual(["908068b2341J909rf45fcc4ce23123e"]);
+    const dashed = "0d4a2b8c-1e2f-4a5b-8c9d-0e1f2a3b4c5d";
+    expect(buildInvalidateBody([dashed], "AUTOMATION").uuids).toEqual([dashed, "0d4a2b8c1e2f4a5b8c9d0e1f2a3b4c5d"]);
+  });
+
   // K17: a zsh "$IDS" list arrives as ONE argument.
   test("one argument holding several uuids (spaces, commas, newlines) is split", () => {
     const [a, b, c] = ["44014c3707d6b6d8ae848839a1c8d1e7", "47425344e088690ff89aa8f1e092c867", "4a1d686b87f93b1519f2b61393d4ed7a"];

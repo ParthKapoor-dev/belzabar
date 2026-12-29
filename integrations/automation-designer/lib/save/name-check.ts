@@ -9,6 +9,7 @@
 // unpublished draft and every published method; a draft with a published copy
 // is seen as that copy (its own unpublished name is not listed).
 
+import { methodUuidKey } from "@belzabar/core/platform";
 import { fetchMethodsForCategory } from "../method-finder";
 import type { V2MethodResponse } from "../types/v2-wire";
 
@@ -36,13 +37,13 @@ export async function findNameConflict(input: {
   if (!name || name === input.live.name) return null;
   const category = input.live.metadata?.service;
   if (!category?.uuid) return null;
-  const self = new Set(input.self.filter((u): u is string => !!u).map((u) => u.trim().toLowerCase()));
+  const self = new Set(input.self.filter((u): u is string => !!u).map(methodUuidKey));
   const listed = await fetchMethodsForCategory({ uuid: category.uuid.trim(), name: category.name });
   if (listed.error) {
     input.warn(`Could not check whether '${name}' is free in ${category.name} (${listed.error}); the server still refuses a taken name or alias.`);
   }
   for (const m of listed.methods) {
-    if (self.has(m.uuid.toLowerCase()) || (m.referenceId && self.has(m.referenceId.trim().toLowerCase()))) continue;
+    if (self.has(methodUuidKey(m.uuid)) || (m.referenceId && self.has(methodUuidKey(m.referenceId)))) continue;
     const matched = m.methodName === name ? "name" : m.aliasName === name ? "alias" : null;
     if (matched) return { name, matched, holder: { uuid: m.uuid, state: m.state, name: m.methodName, alias: m.aliasName } };
   }

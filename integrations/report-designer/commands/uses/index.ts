@@ -1,5 +1,5 @@
 import { type CommandModule, defineArgs, ok, str } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { dependentReports } from "../../lib/api";
 
 interface UsesArgs {
@@ -22,7 +22,8 @@ const command: CommandModule<UsesArgs, UsesData> = {
     const { positionals } = args.parse(argv);
     return { uuid: resolveMethodRef(positionals.uuid) };
   },
-  async execute({ uuid }) {
+  async execute({ uuid: given }) {
+    const uuid = await resolveMethodUuid(given);
     const rows = await dependentReports(uuid);
     const reports = rows.map((r) => ({ id: str(r.uuid)?.trim() ?? "", title: str(r.reportName) ?? "" })).filter((r) => r.id);
     return ok<UsesData>({ methodUuid: uuid, total: reports.length, reports });

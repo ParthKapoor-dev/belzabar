@@ -19,7 +19,7 @@ import type { MethodVersionFull } from "./api/v1";
 import { fingerprintMethod, parseVersionBody } from "./fingerprint";
 import { historyTimeIso, lastUpdatedOf } from "./history";
 import type { HydratedMethod } from "./types/common";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 
 interface TraceOptions {
   uuid: string;
@@ -205,13 +205,14 @@ export async function traceMethod(args: TraceOptions): Promise<TraceData> {
     // ── 1. Build the spine from the dev (spineEnv) version history. ──
     // A spine env that is down does not hide the other envs (D19): it is
     // reported `unreachable`, and the method is identified on the next env.
-    const inputUuid = resolveMethodRef(args.uuid);
+    let inputUuid = resolveMethodRef(args.uuid);
     let spineDown: string | null = null;
     let input: HydratedMethod | null = null;
     let lastError: unknown;
     for (const envName of allEnvs) {
       Config.setActiveEnv(envName);
       try {
+        inputUuid = await resolveMethodUuid(inputUuid);
         input = await adApi.fetchMethod(inputUuid, "v1");
         break;
       } catch (e) {

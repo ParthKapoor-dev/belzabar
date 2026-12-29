@@ -2,7 +2,7 @@ import { join } from "path";
 import { CliError, defineArgs, ok, type CommandModule } from "@belzabar/core";
 import { InputCollector } from "../../lib/input-collector";
 import { adApi } from "../../lib/api/index";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 
 interface SaveSuiteArgs {
   uuid: string;
@@ -33,7 +33,7 @@ const command: CommandModule<SaveSuiteArgs, SaveSuiteData> = {
     return { uuid: positionals.uuid, suiteName: flags.name, inputsFile: flags.inputs };
   },
   async execute({ uuid: uuidArg, suiteName, inputsFile }, context) {
-    const uuid = resolveMethodRef(uuidArg);
+    const uuid = await resolveMethodUuid(uuidArg);
     if (!/^[\w.-]+$/.test(suiteName) || suiteName.startsWith(".")) {
       throw new CliError(`Invalid suite name '${suiteName}': use letters, digits, '.', '_' or '-' (it becomes suites/<name>.spec.json).`, {
         code: "INVALID_SUITE_NAME",

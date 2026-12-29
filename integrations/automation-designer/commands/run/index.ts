@@ -6,7 +6,7 @@ import { executionError } from "../../lib/exec-error";
 import { readStream } from "../../lib/stream-parser";
 import { adApi } from "../../lib/api/index";
 import { AD_LONG_OP_TIMEOUT_MS } from "../../lib/api/v1";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 import { calleeDrafts, ranVersionOf, runWarnings, unpublishedDraftOf, type RanVersion } from "../../lib/run-context";
 import { applyInputPairs, splitLocalFiles } from "../../lib/input-collector";
 import type { HydratedMethod, MethodState } from "../../lib/types/common";
@@ -158,7 +158,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
     };
   },
   async execute({ publishedId: idArg, payloadArg, inputPairs, raw, stream, repeat, yes }, context) {
-    const publishedId = resolveMethodRef(idArg);
+    const publishedId = await resolveMethodUuid(idArg);
     let payload = await resolvePayload(payloadArg);
 
     // A DRAFT uuid executes the draft's own saved body (unpublished changes

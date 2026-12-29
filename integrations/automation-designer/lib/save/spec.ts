@@ -4,7 +4,7 @@
 
 import { dirname } from "path";
 import { CliError, isObj, readJsonInput } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import * as v2 from "../api/v2";
 import type { V2MethodBody } from "../types/v2-wire";
 import { fetchCategories, requireChainCategory, type Category } from "../categories";
@@ -107,5 +107,5 @@ export async function loadTargetBody(
 ): Promise<LoadedBody<V2MethodBody>> {
   if (t.kind === "file") return loadBodyOrSpec<V2MethodBody>(t.target, categoryFlag);
   if (categoryFlag) throw new CliError("--category applies only to a compact spec file.", { code: "INVALID_ARGUMENT" });
-  return { body: await v2.fetchRawMethod(t.target), spec: null };
+  return { body: await v2.fetchRawMethod(await resolveMethodUuid(t.target)), spec: null };
 }

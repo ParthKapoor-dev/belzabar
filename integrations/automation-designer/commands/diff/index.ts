@@ -11,7 +11,7 @@ import { diffPaths, methodDiffView, parseVersionBody, stepBodyText, stepLogicVie
 import { lineDiff } from "../../lib/text-diff";
 import { getVersionOf } from "../../lib/history";
 import { fetchViewMethod } from "../../lib/view-fetch";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { traceEnvFamily } from "../../lib/trace";
 import type { HydratedMethod, ParsedStep } from "../../lib/types/common";
 import {
@@ -56,7 +56,7 @@ interface DiffData {
   editor: string | null;
   /** true: the files hold the semantic diff view; false (--raw): the full parsed method. */
   cleaned: boolean;
-  /** Whether the two sides' logic differs (semantic view: decoded code/SQL/SpEL, contract). */
+  /** Whether the two sides differ in the semantic view (decoded code/SQL/SpEL, contract, descriptions). */
   changed: boolean;
   /** JSON paths (in the semantic view) that differ, capped at 200. */
   differences: string[];
@@ -129,7 +129,7 @@ const command: CommandModule<DiffArgs, DiffData> = {
   async execute(args, context) {
     if (args.mode === "step") {
       if (!args.uuid) throw new CliError("--step needs the method uuid(s): wi-impl ad diff <uuidA> [<uuidB>] --step <nA>[:<nB>].", { code: "MISSING_UUID" });
-      return executeStepDiff({ ...args, uuid: resolveMethodRef(args.uuid), step: args.step! }, context);
+      return executeStepDiff({ ...args, uuid: await resolveMethodUuid(args.uuid), step: args.step! }, context);
     }
     if (context.outputMode === "llm") {
       if (!args.uuid) {
@@ -157,7 +157,7 @@ const command: CommandModule<DiffArgs, DiffData> = {
     if (args.mode === "cross-env") {
       return executeCrossEnvDiff({ ...args, uuid }, context);
     }
-    return executeHistoryDiff({ ...args, uuid }, context);
+    return executeHistoryDiff({ ...args, uuid: await resolveMethodUuid(uuid) }, context);
   },
 
   presentHuman(envelope, ui) {
@@ -337,7 +337,7 @@ export async function fetchOnEnv(uuid: string, env: string, warn: (m: string) =>
   const restoreEnv = Config.captureActiveEnv();
   try {
     Config.setActiveEnv(env);
-    return await fetchViewMethod(uuid, (m) => warn(`${env}: ${m}`));
+    return await fetchViewMethod(await resolveMethodUuid(uuid), (m) => warn(`${env}: ${m}`));
   } catch (e) {
     if (e instanceof CliError) {
       throw new CliError(`${env}: ${e.message}`, { code: e.code, details: { env, ...(e.details as object) } });
@@ -401,7 +401,7 @@ async function executeStepDiff(
   args: DiffArgs & { uuid: string; step: { left: number; right: number } },
   context: { outputMode: "human" | "llm"; warn(msg: string): void },
 ): Promise<CommandResult<DiffData>> {
-  const otherUuid = args.other ? resolveMethodRef(args.other) : args.uuid;
+  const otherUuid = args.other ? await resolveMethodUuid(args.other) : args.uuid;
   if (otherUuid === args.uuid && args.step.left === args.step.right) {
     context.warn(`Both sides are step ${args.step.left} of the same method — the diff will be empty.`);
   }

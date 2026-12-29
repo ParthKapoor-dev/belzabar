@@ -3,7 +3,7 @@ import { CliError, type CommandModule, defineSubcommands, failWithData, isObj, o
 import { adApi } from "../../lib/api/index";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { logIntent, requireConfirmation } from "../../lib/args/confirm";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 import { loadTestSuite, type TestSuiteSummary } from "../../lib/test-suite";
 import { caseToWire, parseCaseInput, type CaseFile } from "../../lib/test-cases/case-file";
 import { assertionFromExpectation, parseExpectation } from "../../lib/test-cases/expect";
@@ -364,7 +364,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
     }
   },
   async execute(rawArgs, context) {
-    const args = rawArgs.chainUuid ? { ...rawArgs, chainUuid: resolveMethodRef(rawArgs.chainUuid) } : rawArgs;
+    const args = rawArgs.chainUuid ? { ...rawArgs, chainUuid: await resolveMethodUuid(rawArgs.chainUuid) } : rawArgs;
     const confirm = (action: string, details: Array<[string, string]>) =>
       requireConfirmation({ yes: args.yes, outputMode: context.outputMode, action, details });
 
@@ -594,7 +594,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
       case "sync": {
         const methodDir = resolve(args.dir!);
         const meta = readMethodMeta(methodDir);
-        const uuid = args.chainUuid ?? (meta?.uuids[context.env.name] ? resolveMethodRef(meta.uuids[context.env.name]!) : undefined);
+        const uuid = args.chainUuid ?? (meta?.uuids[context.env.name] ? await resolveMethodUuid(meta.uuids[context.env.name]!) : undefined);
         if (!uuid) {
           throw new CliError(
             `${methodDir}/method.json has no uuid for ${context.env.name}; pass --uuid <chainUuid> (known envs: ${Object.keys(meta?.uuids ?? {}).join(", ") || "none"}).`,

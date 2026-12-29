@@ -1,7 +1,7 @@
 import { type CommandModule, defineArgs, isObj, ok, str, type Obj } from "@belzabar/core";
 import { fetchViewMethod } from "../../lib/view-fetch";
 import type { ParsedStep } from "../../lib/types/common";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { mapInputFields, mapVariableFields } from "../show/index";
 
 interface OutputsArgs {
@@ -63,7 +63,8 @@ const command: CommandModule<OutputsArgs, OutputsData> = {
     const { positionals } = args.parse(argv);
     return { uuid: resolveMethodRef(positionals.uuid) };
   },
-  async execute({ uuid }, context) {
+  async execute({ uuid: given }, context) {
+    const uuid = await resolveMethodUuid(given);
     // The same fresh V2 read as `show --compact`, so names agree.
     const m = await fetchViewMethod(uuid, (w) => context.warn(w));
     const declared = { outputs: m.outputs.map((o) => o.code), variables: m.variables.map((v) => v.code), inputs: m.inputs.map((i) => i.code) };

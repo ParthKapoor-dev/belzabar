@@ -7,7 +7,7 @@ import { resolveDraftTarget } from "../../lib/draft-guard";
 import { getVersionOf, historyTimeIso, sideOf, type HistorySide } from "../../lib/history";
 import { lineDiff } from "../../lib/text-diff";
 import type { ParsedStep } from "../../lib/types/common";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import type { HydratedMethod } from "../../lib/types/common";
 import { CacheManager } from "../../lib/cache";
 import * as v2api from "../../lib/api/v2";
@@ -236,7 +236,7 @@ const command: CommandModule<HistoryArgs, HistoryData> = {
   },
 
   async execute(rawArgs, context) {
-    const args = { ...rawArgs, uuid: resolveMethodRef(rawArgs.uuid) };
+    const args = { ...rawArgs, uuid: await resolveMethodUuid(rawArgs.uuid) };
     // restore resolves its own target through the draft guard (one fetch).
     if (args.action === "restore") return executeRestore(args, context);
 

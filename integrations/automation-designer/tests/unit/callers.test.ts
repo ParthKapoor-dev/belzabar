@@ -47,6 +47,19 @@ describe("callers target identity", () => {
     expect(t.chainUuids).toContain("484973cc177a1166d039a314a1d1d217");
   });
 
+  // A built-in service's method: V2 answers a body with no identity, V1 the API record.
+  test("a built-in service's method is matched by its own (dashed) uuid", async () => {
+    const READ = "15805db3-0a4f-4f2a-80d8-c433a1ffeced";
+    using _cfg = withTempEnvConfig(ENVS);
+    using _ff = fakeFetch(routes({
+      "GET /rest/api/automation/chain/v2/*": { inputs: [], outputs: [], steps: [] },
+      [`GET /rest/api/automation/chain/${READ}`]: { id: 57, uuid: READ, uri: "data.read", automationState: "PUBLISHED", automationSystem: { name: "db_service" } },
+    })).install();
+    expect(await resolveCallTarget(READ)).toMatchObject({
+      name: "data.read", category: "db_service", state: "PUBLISHED", apiUuids: [READ], apiIds: [57], chainUuids: [READ],
+    });
+  });
+
   test("stepRefsOf keeps callee, description, set input keys and output names", async () => {
     const refs = stepRefsOf(await Bun.file(`${FIX}/callers/v2/40b270670686c47215d2b6ab839b276d.json`).json());
     expect(refs).toHaveLength(1);

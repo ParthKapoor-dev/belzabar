@@ -3,7 +3,7 @@ import { CliError, type CommandModule, type CommandResult, Config, currentCacheE
 import { CacheManager } from "../../lib/cache";
 import { ServiceHydrator } from "../../lib/hydrator";
 import { AD_V2_FLAG, apiVersionOf } from "../../lib/args/common";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { abbreviate, htmlToText, pruneEmpty } from "../../lib/compact";
 import { parseV1Method, parseV2Method } from "../../lib/parser/index";
 import { adApi } from "../../lib/api/index";
@@ -565,13 +565,14 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
     }
     return { target, flags, apiVersion: apiVersionOf(f), ...(multi ? { multi } : {}) };
   },
-  async execute({ target, flags, apiVersion, multi }, context) {
+  async execute({ target: given, flags, apiVersion, multi }, context) {
     if (multi) {
       assertEnvsAlone(multi.envs, context);
       return fanOut({ envs: multi.envs, uuids: multi.uuids, context }, (uuid, ctx) =>
         command.execute({ target: { kind: "uuid", uuid: uuid! }, flags, apiVersion }, ctx) as Promise<CommandResult<ShowData>>,
       );
     }
+    const target: ShowTarget = given.kind === "uuid" ? { kind: "uuid", uuid: await resolveMethodUuid(given.uuid) } : given;
     let method: HydratedMethod;
     let source: ShowMethodData["source"];
     let cacheInfo: CacheInfo | undefined;

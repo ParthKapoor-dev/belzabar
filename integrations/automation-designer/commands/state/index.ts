@@ -4,7 +4,7 @@ import { assertEnvsAlone, fanOut, isFanOut, parseEnvsFlag, presentFanOut, type F
 import { resolveDraftTarget } from "../../lib/draft-guard";
 import { fingerprintMethod, storedBodyFingerprint } from "../../lib/fingerprint";
 import { lastUpdatedOf } from "../../lib/history";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import type { HydratedMethod } from "../../lib/types/common";
 
 interface StateArgs {
@@ -80,8 +80,9 @@ const command: CommandModule<StateArgs, StateData | FanOutData<StateData>> = {
   },
 };
 
-/** The single-method state (`uuid` already resolved). */
-async function stateOf(uuid: string): Promise<CommandResult<StateData>> {
+/** The single-method state. */
+async function stateOf(ref: string): Promise<CommandResult<StateData>> {
+  const uuid = await resolveMethodUuid(ref);
   // Both sides are read on V2: the sync fingerprint must compare V2 bodies
   // (V1 serialisation noise differs between draft and published).
   const apiVersion = "v2" as const;

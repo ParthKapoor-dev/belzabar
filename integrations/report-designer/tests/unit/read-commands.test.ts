@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { runCommand, scratchDir } from "@belzabar/core/testing";
+import { respond, runCommand, scratchDir } from "@belzabar/core/testing";
 import datasources from "../../commands/datasources/index";
 import exportCmd from "../../commands/export/index";
 import find from "../../commands/find/index";
@@ -119,7 +119,7 @@ describe("rd find / uses / datasources", () => {
   });
 
   test("uses lists reports by method uuid", async () => {
-    rd.install();
+    rd.install([{ method: "GET", url: /\/automation\/chain\//, response: respond({ text: "" }) }]); // no method has the dashed spelling
     const r = await runCommand(uses, ["AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"], { env: RD_ENV });
     expect(data<any>(r).reports).toEqual([{ id: REPORT_ID, title: "Orders by day" }]);
     expect(rd.ff.requests.at(-1)!.url).toContain("methodId=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");

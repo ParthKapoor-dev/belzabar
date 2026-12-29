@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import { dirname } from "path";
 import { CliError, defineArgs, ok, type CommandModule } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { requireConfirmation } from "../../lib/args/confirm";
 import { saveOverlayV2, type SaveDryRunData, type SaveV2Data } from "../../lib/save/pipeline";
@@ -104,7 +104,7 @@ const command: CommandModule<SaveArgs, SaveV2Data | SaveDryRunData> = {
       replaceWith,
       dryRun: a.dryRun,
       keepCaseChanges: a.keepCaseChanges,
-      uuid: resolveMethodRef(a.uuid),
+      uuid: await resolveMethodUuid(a.uuid),
       overlay,
       env: context.env.name,
       flags: { noValidate: a.noValidate, strict: a.strict, dryRunCompile: a.dryRunCompile },

@@ -2,7 +2,7 @@ import { readFile } from "fs/promises";
 import { CliError, defineArgs, failWithData, ok, printErr, type CommandContext, type CommandModule } from "@belzabar/core";
 import { InputCollector } from "../../lib/input-collector";
 import { adApi } from "../../lib/api/index";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { requireConfirmation } from "../../lib/args/confirm";
 import { compareRuns, parseIgnorePath, type CompareOptions, type RunComparison } from "../../lib/compare-run";
@@ -381,7 +381,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
     };
   },
   async execute(a, context) {
-    const uuid = resolveMethodRef(a.uuid);
+    const uuid = await resolveMethodUuid(a.uuid);
     // V1 fetch: the test body is the fetched definition (test-before-save).
     const given = await adApi.fetchMethod(uuid, "v1");
     if (a.casesFile) return runCaseTable(a, given, uuid, context);

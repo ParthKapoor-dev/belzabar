@@ -5,6 +5,8 @@
 
 import type { CliError } from "../command";
 import { apiFetch } from "../http/api";
+import { apiError } from "../http/errors";
+import { canonicalUuid, isDashedUuid, resolveMethodRef } from "./ids";
 
 export const adChainPath = (uuid: string): string => `/rest/api/automation/chain/${uuid}`;
 export const pdPagePath = (id: string): string => `/rest/api/pagedesigner/pages/${id}`;
@@ -39,6 +41,18 @@ export async function fetchRawEntity<T>(path: string, opts: RawEntityOptions): P
 /** The raw V1 AD chain record for `uuid`. */
 export function fetchRawChain<T = unknown>(uuid: string, opts: RawEntityOptions): Promise<RawEntityResult<T>> {
   return fetchRawEntity<T>(adChainPath(uuid), opts);
+}
+
+/**
+ * The method uuid the active env knows for user input `ref`. Only a dashed uuid costs a
+ * request: some built-in methods' own uuid is dashed, while for every other method the
+ * dashes are the user's (the server matches exactly). Tried as given, else without dashes.
+ */
+export async function resolveMethodUuid(ref: string): Promise<string> {
+  const id = resolveMethodRef(ref);
+  if (!isDashedUuid(id)) return id;
+  const got = await fetchRawChain(id, { onError: (res, path) => apiError(res, { path, code: "AD_API_ERROR" }) });
+  return got.found ? id : canonicalUuid(id);
 }
 
 /** The raw PD page/component record for `id`. */

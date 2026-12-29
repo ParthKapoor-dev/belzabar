@@ -1,7 +1,7 @@
 import { defineArgs, ok, type CommandModule } from "@belzabar/core";
 import { CacheManager } from "../../lib/cache";
 import { fetchMethodChecked } from "../../lib/view-fetch";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_V2_FLAG, apiVersionOf } from "../../lib/args/common";
 import type { HydratedMethod } from "../../lib/types/common";
 
@@ -42,7 +42,8 @@ const command: CommandModule<FetchMethodArgs, FetchMethodData> = {
     const { positionals, flags } = args.parse(argv);
     return { uuid: resolveMethodRef(positionals.uuid), raw: flags.raw, apiVersion: apiVersionOf(flags) };
   },
-  async execute({ uuid, raw, apiVersion }, context) {
+  async execute({ uuid: given, raw, apiVersion }, context) {
+    const uuid = await resolveMethodUuid(given);
     const method = await fetchMethodChecked(uuid, apiVersion); // V1 serves soft-deleted methods
     const unresolved = method.unresolvedServices ?? [];
     // A degraded parse (a definition lookup failed) is not cached.

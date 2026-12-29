@@ -5,7 +5,7 @@
 // documented in lib/callers.ts.
 
 import { CliError, defineArgs, ok, type CommandModule } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { loadDirtyMethods, loadOrBuildMethodFinderIndex } from "../../lib/method-finder";
 import {
   findAdCallers,
@@ -81,7 +81,7 @@ const command: CommandModule<CallersArgs, CallersData> = {
     return { uuid: resolveMethodRef(positionals.uuid), categories, all: flags.all, pd: flags.pd, refresh: flags.refresh };
   },
   async execute({ uuid, categories, all, pd, refresh }, context) {
-    const target = await resolveCallTarget(uuid);
+    const target = await resolveCallTarget(await resolveMethodUuid(uuid));
     const { index, source } = await loadOrBuildMethodFinderIndex({
       refresh,
       maxAgeMs: CALLERS_INDEX_MAX_AGE_MS,

@@ -27,7 +27,7 @@ import type { PdRefItem } from "@belzabar/pd/lib/ad-refs";
 import { fetchRawMethod } from "./api/v2";
 import { adApi } from "./api/index";
 import { progressTicker } from "./progress";
-import { normalizeUuid } from "@belzabar/core/platform";
+import { methodUuidKey } from "@belzabar/core/platform";
 import type { MethodFinderIndex, MethodFinderMethod } from "./method-finder";
 import type { HydratedMethod } from "./types/common";
 
@@ -52,11 +52,12 @@ export interface CallTarget {
 /** Build the identity from the target's V2 body (+ counterpart + child-info, best effort). */
 export async function resolveCallTarget(uuid: string): Promise<CallTarget> {
   const raw = (await fetchRawMethod(uuid)) as unknown as Obj;
+  if (!raw.uuid && !raw.metadata) return resolveBuiltInTarget(uuid);
   const meta = isObj(raw.metadata) ? raw.metadata : {};
   const service = isObj(meta.service) ? meta.service : {};
   const name = str(raw.name) ?? uuid;
   const category = str(service.name) ?? "";
-  const referenceId = normalizeUuid(meta.referenceId)?.toLowerCase() ?? undefined;
+  const referenceId = methodUuidKey(str(meta.referenceId) ?? "") || undefined;
   const apiUuids = new Set<string>();
   const apiIds = new Set<number>();
   const chainUuids = new Set<string>([uuid]);
@@ -79,7 +80,7 @@ export async function resolveCallTarget(uuid: string): Promise<CallTarget> {
         const api = lower(info.uuid);
         if (api) apiUuids.add(api);
         if (typeof info.id === "number") apiIds.add(info.id);
-        const chain = lower(info.methodUUID ?? info.serviceChainUID);
+        const chain = methodUuidKey(str(info.methodUUID ?? info.serviceChainUID) ?? "");
         if (chain) chainUuids.add(chain);
       }
     } catch {
@@ -95,6 +96,24 @@ export async function resolveCallTarget(uuid: string): Promise<CallTarget> {
     apiUuids: [...apiUuids],
     apiIds: [...apiIds],
     chainUuids: [...chainUuids],
+  };
+}
+
+/**
+ * A built-in service's method (db_service's Read Data): its uuid is an automation-API record
+ * with no chain, so V2 names nothing. The V1 record does, and steps store that same uuid.
+ */
+async function resolveBuiltInTarget(uuid: string): Promise<CallTarget> {
+  const rec = (await adApi.fetchRawMethod(uuid, "v1")) as unknown as Obj;
+  const service = isObj(rec.automationSystem) ? rec.automationSystem : {};
+  return {
+    uuid,
+    name: str(rec.uri) ?? uuid,
+    category: str(service.name) ?? "",
+    state: (str(rec.automationState) ?? str(rec.state) ?? "UNKNOWN").toUpperCase(),
+    apiUuids: [methodUuidKey(uuid)],
+    apiIds: typeof rec.id === "number" ? [rec.id] : [],
+    chainUuids: [uuid],
   };
 }
 
@@ -154,7 +173,7 @@ export function stepRefsOf(body: unknown): StepRef[] {
  * after the index was built — the mark time, so the edit is re-read.
  */
 export function refsKey(m: MethodFinderMethod, dirty?: Map<string, number>): string {
-  const mark = dirty?.get(m.uuid.toLowerCase());
+  const mark = dirty?.get(methodUuidKey(m.uuid));
   return mark !== undefined ? `${m.uuid}@dirty-${mark}` : `${m.uuid}@${m.updatedOn || 0}`;
 }
 
@@ -266,10 +285,10 @@ export interface AdCaller {
 
 /** Pair each caller with its draft/published copy (when both bodies were read) and flag a differing draft. */
 function markCounterparts(callers: AdCaller[], refsByUuid: Map<string, StepRef[]>): void {
-  const byUuid = new Map([...refsByUuid].map(([u, r]) => [u.toLowerCase(), r]));
+  const byUuid = new Map([...refsByUuid].map(([u, r]) => [methodUuidKey(u), r]));
   for (const c of callers) {
-    const other = c.referenceId?.toLowerCase();
-    const mine = byUuid.get(c.uuid.toLowerCase());
+    const other = c.referenceId ? methodUuidKey(c.referenceId) : undefined;
+    const mine = byUuid.get(methodUuidKey(c.uuid));
     const theirs = other ? byUuid.get(other) : undefined;
     if (!other || !mine || !theirs) continue;
     c.counterpartUuid = other;
@@ -316,7 +335,7 @@ export function stubFromBody(uuid: string, body: unknown): MethodFinderMethod {
   const service = isObj(meta.service) ? meta.service : {};
   return {
     uuid,
-    referenceId: normalizeUuid(meta.referenceId)?.toLowerCase() ?? "",
+    referenceId: methodUuidKey(str(meta.referenceId) ?? ""),
     aliasName: str(b.aliasName) ?? "",
     methodName: str(b.name) ?? uuid,
     state: (str(meta.state) ?? "UNKNOWN").toUpperCase(),
@@ -361,7 +380,7 @@ export async function findAdCallers(
   const dirty = scope.dirty ?? new Map<string, number>();
   const listed = new Set<string>();
   for (const m of index.methods) {
-    const id = m.uuid.toLowerCase();
+    const id = methodUuidKey(m.uuid);
     listed.add(id);
     if (self.has(id)) continue;
     // Changed by wi-impl since the listing: the indexed calls may be wrong either way.
@@ -398,7 +417,7 @@ export async function findAdCallers(
     try {
       refsByUuid.set(m.uuid, await readBodyCached(m, key, refsCache, stepRefsOf, opts.retryFailed, stepRefsOfMethod));
     } catch (e) {
-      if (dirty.has(m.uuid.toLowerCase()) && isNotFound(e)) deleted.add(m.uuid); // deleted by wi-impl
+      if (dirty.has(methodUuidKey(m.uuid)) && isNotFound(e)) deleted.add(m.uuid); // deleted by wi-impl
       else errors.push(`${m.categoryName}/${m.methodName} (${m.uuid}): ${e instanceof Error ? e.message : String(e)}`);
     }
     tick();
@@ -423,9 +442,9 @@ export async function findAdCallers(
   // The other copy of a caller was not read when it does not call the target, or when the
   // listing (one row per method when draft and published agree) does not index it: read it
   // too (cached when indexed, else fresh) so the pair can be compared.
-  const indexed = new Map(index.methods.map((m) => [m.uuid.toLowerCase(), m]));
-  const counterparts = [...new Set(callers.map((c) => c.referenceId?.toLowerCase()).filter((u): u is string => !!u))]
-    .filter((u) => !self.has(u) && ![...refsByUuid.keys()].some((k) => k.toLowerCase() === u));
+  const indexed = new Map(index.methods.map((m) => [methodUuidKey(m.uuid), m]));
+  const counterparts = [...new Set(callers.map((c) => (c.referenceId ? methodUuidKey(c.referenceId) : undefined)).filter((u): u is string => !!u))]
+    .filter((u) => !self.has(u) && ![...refsByUuid.keys()].some((k) => methodUuidKey(k) === u));
   await pool(counterparts, async (u) => {
     const m = indexed.get(u);
     try {
@@ -446,7 +465,7 @@ export async function findAdCallers(
       resolvedMethods,
       unscannedMethods,
       ...(unscannedMethods ? { unscannedCategories: [...unscanned.keys()].sort() } : {}),
-      ...(dirty.size ? { rereadMethods: toRead.filter((m) => dirty.has(m.uuid.toLowerCase())).length } : {}),
+      ...(dirty.size ? { rereadMethods: toRead.filter((m) => dirty.has(methodUuidKey(m.uuid))).length } : {}),
       ...(errors.length ? { errors } : {}),
     },
   };

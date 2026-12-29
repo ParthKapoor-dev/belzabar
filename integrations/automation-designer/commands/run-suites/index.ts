@@ -3,7 +3,7 @@ import { join } from "path";
 import { CliError, defineArgs, fail, ok, readJsonOrNull, type CommandModule } from "@belzabar/core";
 import { fetchRawMethod, testMethodMultipart } from "../../lib/api/v1";
 import { buildV1TestPayload, describeTestFailure, v1TestFormData } from "../../lib/payload-builder";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 
 interface SuiteResult {
   name: string;
@@ -111,7 +111,7 @@ const command: CommandModule<RunSuitesArgs, RunSuitesData> = {
 
       try {
         // the same `/chain/test` body `ad test` posts (not the whole GET body).
-        const rawMethod = await fetchRawMethod(resolveMethodRef(suite.uuid));
+        const rawMethod = await fetchRawMethod(await resolveMethodUuid(suite.uuid));
         const payload = await buildV1TestPayload(rawMethod, suite.inputs || {});
         const resultRes = await testMethodMultipart(v1TestFormData(payload));
         if (!resultRes.ok) {

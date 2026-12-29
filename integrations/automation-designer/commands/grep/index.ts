@@ -7,7 +7,7 @@
 // live in lib/grep.ts.
 
 import { CliError, defineArgs, levenshtein, normalizeSearchText, ok, type CommandModule } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { loadDirtyMethods, loadOrBuildMethodFinderIndex } from "../../lib/method-finder";
 import { compilePattern, GREP_INCLUDES, GREP_KINDS, grepMethods, type GrepCoverage, type GrepInclude, type GrepKind, type GrepMatch } from "../../lib/grep";
 import { CALLERS_INDEX_MAX_AGE_MS } from "../callers/index";
@@ -110,7 +110,7 @@ const command: CommandModule<GrepArgs, GrepData> = {
     const re = compilePattern(a.pattern, a.ignoreCase);
     const kinds = new Set(a.kinds);
     if (a.methods.length) {
-      const r = await grepMethods({ methods: [], uuids: a.methods, re, kinds });
+      const r = await grepMethods({ methods: [], uuids: [...new Set(await Promise.all(a.methods.map(resolveMethodUuid)))], re, kinds });
       const matches = a.state ? r.matches.filter((m) => m.state === a.state) : r.matches;
       return ok({ pattern: a.pattern, in: a.kinds, total: matches.length, matches, coverage: { ...r.coverage, scope: "methods" } });
     }

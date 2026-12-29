@@ -1,7 +1,7 @@
 import { CliError, type CommandModule, defineArgs, ok, parseFieldList, projectRow } from "@belzabar/core";
 import { adApi, type ChangelogEntry } from "../../lib/api/index";
 import { resolveDraftTarget } from "../../lib/draft-guard";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_NOTE_FLAG, AD_YES_FLAG } from "../../lib/args/common";
 import { logIntent, requireConfirmation } from "../../lib/args/confirm";
 import type { HydratedMethod } from "../../lib/types/common";
@@ -83,7 +83,7 @@ const command: CommandModule<ChangelogArgs, ChangelogData> = {
     return { uuid: positionals.uuid, note, yes: flags.yes, ...(flags.fields !== undefined ? { fields: flags.fields } : {}) };
   },
   async execute({ uuid: uuidArg, note, yes, fields }, context) {
-    const uuid = resolveMethodRef(uuidArg);
+    const uuid = await resolveMethodUuid(uuidArg);
     if (note) {
       // a note is recorded on the DRAFT chain (as `publish` does; the
       // server mirrors draft notes to the published chain on publish), so the

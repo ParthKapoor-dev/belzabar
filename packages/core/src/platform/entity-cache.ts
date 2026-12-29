@@ -7,8 +7,9 @@ import { join } from "path";
 import { Cache, ENTITY_CACHE_TTL_MS, FINDER_INDEX_TTL_MS } from "../cache";
 import { BELZ_CONFIG_DIR } from "../config";
 import { finderIndexStore } from "../finder-index";
+import { methodUuidKey } from "./ids";
 
-/** Parsed AD method cache: `<dir>/<env>/<uuid>.json` (uuid lower-case). */
+/** Parsed AD method cache: `<dir>/<env>/<uuid>.json` (`methodUuidKey`). */
 export const METHOD_CACHE_DIR = join(BELZ_CONFIG_DIR, "cache", "methods");
 /** PD page / component config cache: `<dir>/<env>/<id>.json`. */
 export const PAGE_CACHE_DIR = join(BELZ_CONFIG_DIR, "cache", "pages");
@@ -30,7 +31,7 @@ const methodIndexMarks = new Cache<Record<string, number>>({
  * (new methods). Never throws.
  */
 export async function markMethodIndexDirty(env: string, uuid: string | null | undefined): Promise<void> {
-  const id = uuid?.trim().toLowerCase();
+  const id = uuid ? methodUuidKey(uuid) : "";
   if (!id) return;
   try {
     const now = Date.now();
@@ -55,7 +56,7 @@ const evictors = {
 export async function invalidateEntityCache(kind: "AD" | "PD", env: string, ids: readonly string[]): Promise<string[]> {
   const done: string[] = [];
   for (const raw of new Set(ids.map((id) => id.trim()).filter(Boolean))) {
-    const id = kind === "AD" ? raw.toLowerCase() : raw;
+    const id = kind === "AD" ? methodUuidKey(raw) : raw;
     try {
       await evictors[kind].invalidate(id, env);
       if (kind === "AD") await markMethodIndexDirty(env, id);

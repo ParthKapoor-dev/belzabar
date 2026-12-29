@@ -10,6 +10,7 @@
 
 import { join } from "path";
 import { BELZ_CONFIG_DIR, Cache, CliError } from "@belzabar/core";
+import { methodUuidKey } from "@belzabar/core/platform";
 import { isNotFound, pool, readBody, readBodyCached, refsKey, stubFromBody } from "./callers";
 import type { MethodFinderMethod } from "./method-finder";
 import { progressTicker } from "./progress";
@@ -205,7 +206,7 @@ export async function grepMethods(
       scanned++;
       await tests(m);
     } catch (e) {
-      if (!(opts.dirty?.has(m.uuid.toLowerCase()) && isNotFound(e))) errors.push(`${m.categoryName}/${m.methodName} (${m.uuid}): ${e instanceof Error ? e.message : String(e)}`);
+      if (!(opts.dirty?.has(methodUuidKey(m.uuid)) && isNotFound(e))) errors.push(`${m.categoryName}/${m.methodName} (${m.uuid}): ${e instanceof Error ? e.message : String(e)}`);
     }
     tick();
   });

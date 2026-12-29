@@ -3,7 +3,7 @@ import { adApi } from "../../lib/api/index";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { logIntent, requireConfirmation } from "../../lib/args/confirm";
 import { CacheManager } from "../../lib/cache";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { deleteChainV2 } from "../../lib/save/api";
 import { invalidateCompiledCache } from "../../lib/save/compiled-cache";
 import * as v2 from "../../lib/api/v2";
@@ -33,7 +33,8 @@ const command: CommandModule<DeleteArgs, DeleteData> = {
     const { positionals, flags } = args.parse(argv);
     return { uuid: resolveMethodRef(positionals.uuid), yes: flags.yes };
   },
-  async execute({ uuid, yes }, context) {
+  async execute({ uuid: given, yes }, context) {
+    const uuid = await resolveMethodUuid(given);
     // V2 read (no service lookups). A soft-deleted method no longer reads on
     // V2 (400 "automationAPI is null" → METHOD_NOT_FOUND); V1 still returns it,
     // and its `active`/`deprecatedAt` fields do not mark deletion (live:

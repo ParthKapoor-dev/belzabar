@@ -1,5 +1,5 @@
 import { apiFetch, asObj, Cache, CliError, Config, containsWordStart, dedupeBy, FINDER_INDEX_TTL_MS, finderIndexStore, levenshtein, normalizeSearchText, numLike, readJsonOrNull, scoreText, strOrNull, tokenize } from "@belzabar/core";
-import { METHOD_FINDER_INDEX, methodIndexDirtyKey } from "@belzabar/core/platform";
+import { METHOD_FINDER_INDEX, methodIndexDirtyKey, methodUuidKey } from "@belzabar/core/platform";
 import { progressTicker } from "./progress";
 
 const CATEGORY_PAGE_LIMIT = 2000;
@@ -42,7 +42,7 @@ const goneKey = (env: string) => `gone-${env}`;
  * trial). A fresh index build clears the marks. Never throws.
  */
 export async function markMethodGone(env: string, uuid: string | null | undefined): Promise<void> {
-  const id = uuid?.trim().toLowerCase();
+  const id = uuid ? methodUuidKey(uuid) : "";
   if (!id) return;
   try {
     const marks = (await dirtyCache.load(goneKey(env))) ?? {};
@@ -55,7 +55,7 @@ export async function markMethodGone(env: string, uuid: string | null | undefine
 
 /** A V2 read of the uuid succeeded: drop a stale gone mark. Never throws. */
 export async function unmarkMethodGone(env: string, uuid: string | null | undefined): Promise<void> {
-  const id = uuid?.trim().toLowerCase();
+  const id = uuid ? methodUuidKey(uuid) : "";
   if (!id) return;
   try {
     const marks = await dirtyCache.load(goneKey(env));
@@ -70,13 +70,13 @@ export async function unmarkMethodGone(env: string, uuid: string | null | undefi
 /** True when the uuid carries a gone mark on this env (see markMethodGone). */
 export async function isMethodGone(env: string, uuid: string): Promise<boolean> {
   const marks = (await dirtyCache.load(goneKey(env)).catch(() => null)) ?? {};
-  return uuid.trim().toLowerCase() in marks;
+  return methodUuidKey(uuid) in marks;
 }
 
 async function withoutGone(index: MethodFinderIndex): Promise<MethodFinderIndex> {
   const marks = (await dirtyCache.load(goneKey(index.env)).catch(() => null)) ?? {};
   if (Object.keys(marks).length === 0) return index;
-  const gone = (m: MethodFinderMethod) => m.uuid.toLowerCase() in marks;
+  const gone = (m: MethodFinderMethod) => methodUuidKey(m.uuid) in marks;
   const methods = index.methods.filter((m) => !gone(m));
   if (methods.length === index.methods.length) return index;
   const removed = new Map<string, number>();
@@ -99,8 +99,8 @@ export async function addMethodToIndex(
 ): Promise<void> {
   try {
     const index = await indexStore.load(env);
-    const uuid = m.uuid.trim().toLowerCase();
-    if (!index || index.methods.some((x) => x.uuid.toLowerCase() === uuid)) return;
+    const uuid = methodUuidKey(m.uuid);
+    if (!index || index.methods.some((x) => methodUuidKey(x.uuid) === uuid)) return;
     const now = Date.now();
     index.methods.push({
       uuid,

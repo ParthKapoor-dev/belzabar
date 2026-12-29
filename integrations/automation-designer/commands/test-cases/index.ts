@@ -1,5 +1,5 @@
 import { defineArgs, ok, type CommandModule } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodUuid } from "@belzabar/core/platform";
 import { loadTestSuite, type TestSuiteSummary } from "../../lib/test-suite";
 
 interface TestCasesArgs {
@@ -21,7 +21,7 @@ const command: CommandModule<TestCasesArgs, TestCasesData> = {
     return { uuid: positionals.uuid, full: flags.full };
   },
   async execute({ uuid: uuidArg, full }) {
-    const uuid = resolveMethodRef(uuidArg);
+    const uuid = await resolveMethodUuid(uuidArg);
     return ok<TestCasesData>(await loadTestSuite(uuid, { full }));
   },
   presentHuman(envelope, ui) {

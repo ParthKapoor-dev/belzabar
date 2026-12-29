@@ -9,6 +9,7 @@
 // Every check is best effort: a read that fails gives no warning, never an error.
 
 import { isObj, str } from "@belzabar/core";
+import { methodUuidKey } from "@belzabar/core/platform";
 import { adApi } from "./api/index";
 import { fingerprintMethod } from "./fingerprint";
 import { LocalFileInput } from "./input-collector";
@@ -46,7 +47,7 @@ async function driftBetween(publishedUuid: string, draftUuid: string): Promise<D
 
 /** A PUBLISHED method whose draft has unpublished changes: the draft; else null. */
 export async function unpublishedDraftOf(m: HydratedMethod): Promise<DraftDrift | null> {
-  const ref = (m.referenceId ?? "").trim().toLowerCase();
+  const ref = methodUuidKey(m.referenceId ?? "");
   if (m.state !== "PUBLISHED" || !ref) return null;
   return driftBetween(m.uuid, ref);
 }
@@ -63,7 +64,7 @@ async function publishedChainOf(category: string, method: string): Promise<strin
   try {
     const info = await adApi.fetchChildMethodInfo(category, method);
     if (!isObj(info)) return null;
-    return str(info.serviceChainUID)?.trim().toLowerCase() ?? str(info.methodUUID)?.trim().toLowerCase() ?? null;
+    return methodUuidKey(str(info.serviceChainUID) ?? str(info.methodUUID) ?? "") || null;
   } catch {
     return null;
   }
@@ -89,7 +90,7 @@ export async function calleeDrafts(m: HydratedMethod): Promise<CalleeDraft[]> {
       } catch {
         return null;
       }
-      const ref = (pub.referenceId ?? "").trim().toLowerCase();
+      const ref = methodUuidKey(pub.referenceId ?? "");
       if (pub.state !== "PUBLISHED" || !ref) return null;
       const drift = await driftBetween(pubUuid, ref);
       return drift ? { ...drift, ...c } : null;

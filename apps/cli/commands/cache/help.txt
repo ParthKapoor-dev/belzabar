@@ -37,7 +37,9 @@ Args:
   <uuid...>           One or more cache entry UUIDs (e.g. method/chain UUIDs).
                       One argument may hold several, separated by spaces or
                       commas (a quoted list such as "$IDS" works).
-                      Each must be 32 hex characters (or dashed UUID form);
+                      Each must be 32 hex characters, a dashed uuid (sent
+                      both as given and undashed: an entry matches exactly)
+                      or a built-in method's id as `wi-impl ad find` lists it;
                       anything else (e.g. a mistyped subcommand) → INVALID_UUID.
 
 Flags:

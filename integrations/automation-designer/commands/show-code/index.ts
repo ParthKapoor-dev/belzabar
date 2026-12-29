@@ -1,6 +1,6 @@
 import { CliError, defineArgs, ok, type CommandModule } from "@belzabar/core";
 import { adApi } from "../../lib/api/index";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_V2_FLAG, apiVersionOf } from "../../lib/args/common";
 import type { CustomCodeStep, HydratedMethod } from "../../lib/types/common";
 import { identityForStep, isBuiltIn } from "../../lib/method-view";
@@ -68,7 +68,8 @@ const command: CommandModule<ShowCodeArgs, ShowCodeData> = {
       apiVersion: apiVersionOf(flags),
     };
   },
-  async execute({ uuid, step, outPath, apiVersion }) {
+  async execute({ uuid: given, step, outPath, apiVersion }) {
+    const uuid = await resolveMethodUuid(given);
     const method = await adApi.fetchMethod(uuid, apiVersion);
     const codeSteps = method.parsedSteps.filter(
       (s): s is CustomCodeStep => s.kind === "CUSTOM_CODE",

@@ -1,4 +1,5 @@
 import { CliError, type CommandModule, defineSubcommands, type FieldSelection, FINDER_INDEX_TTL_MS, type FlagsSpec, ok, openUrlInBrowser, parseFieldList, projectRow } from "@belzabar/core";
+import { methodUuidKey } from "@belzabar/core/platform";
 import { abbreviate } from "../../lib/compact";
 import { adApi } from "../../lib/api/index";
 import { spawn } from "node:child_process";
@@ -163,7 +164,7 @@ function methodRow(m: MethodFinderMethod & { score?: number; matched?: string[] 
   if (wantsApi && m.state === "DRAFT" && !m.referenceId) out.apiUuidNote = NO_API_ID_YET;
   else if (wantsApi && !m.automationApiUuid) out.apiUuidNote = NO_API_ID_INDEXED;
   // D8: the age of the version shown, next to it.
-  if ("version" in out && ctx) out.versionAgeMinutes = ctx.refreshed.has(m.uuid.toLowerCase()) ? 0 : ctx.ageMinutes;
+  if ("version" in out && ctx) out.versionAgeMinutes = ctx.refreshed.has(methodUuidKey(m.uuid)) ? 0 : ctx.ageMinutes;
   return out;
 }
 
@@ -181,7 +182,7 @@ async function addServiceIds(pairs: Array<[MethodFinderMethod, Row]>, sel: Field
     try {
       const c = ((await adApi.fetchChildMethodInfo(m.categoryName, m.methodName)) ?? {}) as Record<string, unknown>;
       if (want("serviceId") && typeof c.serviceChainId === "number") row.serviceId = c.serviceChainId;
-      if (want("serviceUuid") && typeof c.serviceChainUID === "string") row.serviceUuid = c.serviceChainUID.trim().toLowerCase();
+      if (want("serviceUuid") && typeof c.serviceChainUID === "string") row.serviceUuid = methodUuidKey(c.serviceChainUID);
       if (row.serviceId === undefined && row.serviceUuid === undefined) row.serviceIdNote = NO_SERVICE_ID;
     } catch (e) {
       row.serviceIdNote = `API contract not readable: ${e instanceof Error ? e.message : String(e)}`;
@@ -217,8 +218,8 @@ async function freshenWritten(index: MethodFinderIndex, methods: MethodFinderMet
   if (dirty.size === 0) return refreshed;
   await Promise.all(
     methods.map(async (m) => {
-      const id = m.uuid.toLowerCase();
-      if (!dirty.has(id) && !(m.referenceId && dirty.has(m.referenceId.toLowerCase()))) return;
+      const id = methodUuidKey(m.uuid);
+      if (!dirty.has(id) && !(m.referenceId && dirty.has(methodUuidKey(m.referenceId)))) return;
       const raw = await adApi.fetchRawMethod(m.uuid, "v1").catch(() => null);
       const fresh = raw ? normalizeMethodRecord(raw, { uuid: m.categoryUuid, name: m.categoryName }) : null;
       if (!fresh) return;
@@ -242,11 +243,11 @@ export function exactRows(methods: MethodFinderMethod[], name: string, ctx?: Row
   const hits = methods.filter((m) => m.methodName === name || m.aliasName === name);
   const used = new Set<MethodFinderMethod>();
   const rows: ExactRow[] = [];
-  const byUuid = new Map(hits.map((m) => [m.uuid.toLowerCase(), m]));
+  const byUuid = new Map(hits.map((m) => [methodUuidKey(m.uuid), m]));
   for (const m of hits) {
     if (used.has(m)) continue;
     used.add(m);
-    const other = m.referenceId ? byUuid.get(m.referenceId.toLowerCase()) : undefined;
+    const other = m.referenceId ? byUuid.get(methodUuidKey(m.referenceId)) : undefined;
     if (other) used.add(other);
     const pub = m.state === "PUBLISHED" ? m : other?.state === "PUBLISHED" ? other : undefined;
     const draft = m.state !== "PUBLISHED" ? m : other && other.state !== "PUBLISHED" ? other : undefined;
@@ -265,7 +266,7 @@ export function exactRows(methods: MethodFinderMethod[], name: string, ctx?: Row
       scope: (pub ?? draft)?.scope,
     };
     if (!apiUuid) row.apiUuidNote = pub || draft?.referenceId ? NO_API_ID_INDEXED : NO_API_ID_YET;
-    if (ctx) row.versionAgeMinutes = [draft, pub].some((x) => x && ctx.refreshed.has(x.uuid.toLowerCase())) ? 0 : ctx.ageMinutes;
+    if (ctx) row.versionAgeMinutes = [draft, pub].some((x) => x && ctx.refreshed.has(methodUuidKey(x.uuid))) ? 0 : ctx.ageMinutes;
     rows.push(Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined && v !== "")) as ExactRow);
   }
   return rows.sort((a, b) => a.category.localeCompare(b.category));

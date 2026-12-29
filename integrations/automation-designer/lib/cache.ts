@@ -1,5 +1,5 @@
 import { Cache, type CacheResult, currentCacheEnv, ENTITY_CACHE_STALE_MS, ENTITY_CACHE_TTL_MS } from "@belzabar/core";
-import { markMethodIndexDirty, METHOD_CACHE_DIR } from "@belzabar/core/platform";
+import { markMethodIndexDirty, METHOD_CACHE_DIR, methodUuidKey } from "@belzabar/core/platform";
 import type { HydratedMethod } from "./types/common";
 
 // Parsed-method cache, env-scoped by core `Cache`: `cache/methods/<env>/<uuid>.json`.
@@ -9,11 +9,6 @@ const methodCache = new Cache<HydratedMethod>({
   ttlMs: ENTITY_CACHE_TTL_MS,
 });
 
-/** Method uuids are case-insensitive hex; padded/mixed-case input must hit the same entry. */
-function methodCacheKey(uuid: string): string {
-  return uuid.trim().toLowerCase();
-}
-
 export class CacheManager {
   /** Directory backing the method cache for the active env (for refresh-lock sidecar files). */
   static get dir(): string {
@@ -21,16 +16,16 @@ export class CacheManager {
   }
 
   static async save(uuid: string, data: HydratedMethod, env?: string): Promise<void> {
-    return methodCache.save(methodCacheKey(uuid), data, env);
+    return methodCache.save(methodUuidKey(uuid), data, env);
   }
 
   static async load(uuid: string, env?: string): Promise<HydratedMethod | null> {
-    return methodCache.load(methodCacheKey(uuid), env);
+    return methodCache.load(methodUuidKey(uuid), env);
   }
 
   /** Stale-while-revalidate load — flags entries past the soft TTL as stale. */
   static async loadSwr(uuid: string, env?: string): Promise<CacheResult<HydratedMethod> | null> {
-    return methodCache.loadSwr(methodCacheKey(uuid), env);
+    return methodCache.loadSwr(methodUuidKey(uuid), env);
   }
 
   /**
@@ -41,6 +36,6 @@ export class CacheManager {
   static async invalidate(uuid: string | null | undefined, env?: string): Promise<void> {
     if (!uuid) return;
     await markMethodIndexDirty(env ?? currentCacheEnv(), uuid);
-    return methodCache.invalidate(methodCacheKey(uuid), env);
+    return methodCache.invalidate(methodUuidKey(uuid), env);
   }
 }

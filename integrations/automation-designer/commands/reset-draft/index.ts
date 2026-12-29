@@ -1,5 +1,5 @@
 import { defineArgs, ok, type CommandModule } from "@belzabar/core";
-import { resolveMethodRef } from "@belzabar/core/platform";
+import { resolveMethodRef, resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { requireConfirmation } from "../../lib/args/confirm";
 import { resetDraftToPublished, type ResetData, type ResetDryRunData } from "../../lib/save/reset";
@@ -30,7 +30,7 @@ const command: CommandModule<ResetArgs, ResetData | ResetDryRunData> = {
   },
   async execute(a, context) {
     const data = await resetDraftToPublished({
-      uuid: a.uuid,
+      uuid: await resolveMethodUuid(a.uuid),
       env: context.env.name,
       dryRun: a.dryRun,
       keepCaseChanges: a.keepCaseChanges,

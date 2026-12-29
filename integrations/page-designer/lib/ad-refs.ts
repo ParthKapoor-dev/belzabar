@@ -5,6 +5,7 @@
 
 import { join } from "path";
 import { BELZ_CONFIG_DIR, Cache, lifecycle } from "@belzabar/core";
+import { methodUuidKey } from "@belzabar/core/platform";
 import { fetchPagesWithConfig } from "./api/client";
 import { pdApi } from "./api/index";
 import { parsePage } from "./parser/index";
@@ -29,7 +30,7 @@ export function pdRefsOf(item: RawPageResponse, type: PdRefItem["type"]): PdRefI
   const calls = page.httpRequests
     .filter((c) => c.adId)
     .map((c) => ({
-      adId: c.adId!.toLowerCase(),
+      adId: methodUuidKey(c.adId!),
       label: c.label.trim(),
       ...(c.callId ? { callId: c.callId } : {}),
       ...(c.triggers.length ? { triggers: c.triggers } : {}),
