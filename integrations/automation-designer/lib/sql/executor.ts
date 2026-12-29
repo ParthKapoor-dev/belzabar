@@ -348,11 +348,13 @@ export async function executeSqlInsert(options: ExecuteSqlReadOptions): Promise<
 
   if (!parsed.success) {
     // Multi-row RETURNING: the rows ARE committed; the platform only fails to
-    // hand back more than one key, and lists them in its error.
+    // hand back more than one key, and lists them in its error. Its 500 is not
+    // this insert's status, so none is reported (live 2026-12-29: the rows are there).
     const keys = returning ? parseMultipleKeysError(failedServiceMessage(executionResult)) : null;
     if (keys) {
       generatedKeys = keys;
       parsed.success = true;
+      parsed.statusCode = undefined;
       parsed.rowsAffected = keys.length;
       parsed.generatedValues = keys.map((k) => Object.values(k)[0] ?? "");
     }

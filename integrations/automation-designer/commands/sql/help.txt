@@ -28,9 +28,14 @@ Subcommands:
                       returns rowsAffected.
   insert <QUERY>      Execute a SQL INSERT query. Add `RETURNING <key column>` to get
                       the generated key(s) back in generatedValues (one row, or
-                      several: generatedKeys lists every returned key row).
+                      several: generatedKeys lists every returned key row). The
+                      platform answers HTTP 500 after inserting when there is
+                      more than one value: the rows are committed, data has no
+                      statusCode and a warning says so.
   modify <QUERY>      Execute a DDL schema change (ALTER / CREATE / DROP / TRUNCATE /
-                      COMMENT / GRANT / REVOKE / REINDEX / REFRESH / CLUSTER).
+                      COMMENT / GRANT / REVOKE / REINDEX / REFRESH / CLUSTER) or
+                      a DO block (DO $tag$ … $tag$; its row counts are not
+                      reported).
                       update, insert and modify also return executedAt: when
                       the statement was sent (ISO-8601 UTC, this machine's
                       clock), to find the rows it touched by their
@@ -100,8 +105,14 @@ Flags (run):
                       sent wrapped (select to_json(row) from (<statement>) row),
                       so it must be SELECT / WITH … SELECT / VALUES / TABLE
                       (else SQL_TYPED_UNSUPPORTED); timestamps come back in ISO
-                      form, an integer beyond 2^53 as exact text. data.typed.
+                      form, and a number JSON cannot hold exactly (an integer
+                      beyond 2^53, a long numeric) as its exact text. data.typed.
   --raw               Include raw operation metadata and execution response.
+
+Same-named columns (run):
+  A row is a JSON object, so of two columns with one name (select 1 as a, 2 as a;
+  count(*), count(x)) only the last is kept: a warning names them. --typed finds
+  every such name; without it, names behind a '*' (a.*, b.*) cannot be seen.
 
 Flags (explain):
   --file <PATH>       Read the statement from a file ('-' = stdin).

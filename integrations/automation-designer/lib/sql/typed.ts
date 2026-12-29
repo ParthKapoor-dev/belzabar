@@ -3,6 +3,7 @@
 // statement is sent wrapped so the database itself serialises each row with
 // to_json, which keeps numbers, booleans, nulls, arrays and json as JSON types.
 import { CliError } from "@belzabar/core";
+import { exactNumbers } from "../decimal";
 import { stripSqlLiterals } from "./read-only";
 
 /** Alias of the wrapped row: unusual, so a user column named like it cannot shadow the row. */
@@ -28,18 +29,21 @@ export function buildTypedSql(statement: string): string {
   return `select to_json(${ROW}) as ${ROW} from (\n${body}\n) ${ROW}`;
 }
 
+/** The one cell of a wrapped row: the row as JSON text. */
+export function typedCell(r: unknown): unknown {
+  return r && typeof r === "object" ? (r as Record<string, unknown>)[ROW] ?? Object.values(r as Record<string, unknown>)[0] : r;
+}
+
 /**
  * The rows of a typed read: each cell of the wrapped query is one row as JSON
- * text. An integer beyond 2^53 stays a string (exact digits) instead of
- * losing precision; other numbers, booleans, nulls, arrays and json values
+ * text. A number a JavaScript number cannot hold exactly (an integer beyond
+ * 2^53, a long numeric) stays a string with all its digits; other numbers, booleans, nulls, arrays and json values
  * keep their JSON type. Timestamps come back in ISO form (to_json's).
  */
 export function readTypedRows(rows: unknown[]): unknown[] {
   return rows.map((r) => {
-    const cell = r && typeof r === "object" ? (r as Record<string, unknown>)[ROW] ?? Object.values(r as Record<string, unknown>)[0] : r;
+    const cell = typedCell(r);
     if (typeof cell !== "string") return cell;
-    return JSON.parse(cell, (_key, value, context?: { source?: string }) =>
-      typeof value === "number" && !Number.isSafeInteger(value) && context?.source && /^-?\d+$/.test(context.source) ? context.source : value,
-    );
+    return JSON.parse(cell, exactNumbers);
   });
 }

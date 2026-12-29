@@ -26,6 +26,16 @@ describe("splitSqlStatements", () => {
     expect(splitSqlStatements("  -- only a comment\n ; ")).toEqual([]);
     expect(splitSqlStatements("select 1 /* ; */")).toEqual(["select 1 /* ; */"]);
   });
+
+  test("a dollar-quoted body is one statement, whatever its tag and contents (D4)", () => {
+    const tagged = "DO $tag$ BEGIN UPDATE t SET a = 'x;$$'; PERFORM $q$;$q$; END; $tag$";
+    const plain = "do $$ begin -- it's; fine\n null; end $$";
+    expect(splitSqlStatements(`${tagged};\n${plain};\nDROP TABLE t;`)).toEqual([tagged, plain, "DROP TABLE t"]);
+    // $1 and a$b are not quotes
+    expect(splitSqlStatements("select $1; select a$b$c; select 2")).toHaveLength(3);
+    expect(parse(["modify", "--file", file("do.sql", `${tagged};\n`), "--yes"])).toMatchObject({ action: "modify", query: tagged });
+    expect(parse(["modify", "--file", file("do2.sql", `${tagged};\n${plain};`), "--yes"]).statements).toEqual([tagged, plain]);
+  });
 });
 
 describe("readSqlSource", () => {
@@ -235,5 +245,24 @@ describe("execute: one call, one result per statement", () => {
     install("select", [rowsResponse([{ n: 1 }])]);
     const read = await runCommand(sqlCommand, ["run", "select 1", "--db", "testing_db"], { commandName: "sql", env: "dev" });
     expect((read.envelope!.data as any).executedAt).toBeUndefined();
+  });
+});
+
+describe("results that hid something (D8)", () => {
+  test("a multi-row RETURNING: the insert is committed though the answer is 500; no statusCode, a warning", async () => {
+    const message = "DB execution failed: The getKey method should only be used when a single key is returned. The current key entry contains multiple keys: [{id=1}, {id=2}]";
+    const status = { failed: true, statusCode: 500, message };
+    install("insert", [{ services: [{ executionStatus: status, outputs: [] }], executionStatus: status }]);
+    const r = await runCommand(sqlCommand, ["insert", "insert into t (a) values (1), (2) returning id", "--db", "testing_db", "--yes"], { commandName: "sql", env: "dev" });
+    expect(r.envelope?.ok).toBe(true);
+    expect(r.envelope?.data).toMatchObject({ rowsAffected: 2, generatedKeys: [{ id: "1" }, { id: "2" }] });
+    expect((r.envelope!.data as any).statusCode).toBeUndefined();
+    expect(String(r.envelope?.meta.warnings)).toContain("the insert itself is committed (2 row(s)");
+  });
+
+  test("two columns with one name: warned, naming the statement in a batch", async () => {
+    install("select", byQuery({ "select 1 as a, 2 as a": rowsResponse([{ a: "2" }]), "select 1 as b": rowsResponse([{ b: "1" }]) }));
+    const r = await runCommand(sqlCommand, ["run", "select 1 as b; select 1 as a, 2 as a", "--db", "testing_db"], { commandName: "sql", env: "dev" });
+    expect(r.envelope?.meta.warnings).toEqual([expect.stringMatching(/^Statement 2: .*'a'/)]);
   });
 });

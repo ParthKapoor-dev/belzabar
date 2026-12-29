@@ -143,8 +143,8 @@ export function stripSqlLiterals(sql: string): { text: string; unterminated: boo
       out += " qident ";
       continue;
     }
-    // $tag$ dollar-quoted $tag$
-    if (c === "$") {
+    // $tag$ dollar-quoted $tag$ (a `$` inside a name, `a$b$c`, starts none)
+    if (c === "$" && !/[A-Za-z0-9_$]/.test(sql[i - 1] ?? "")) {
       const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
       if (m) {
         const tag = m[0];
@@ -294,7 +294,7 @@ export function assertReadOnlySql(sql: string, command = "sql run"): void {
   if (verdict.ok) return;
   throw new CliError(
     `'${command}' only accepts a single read statement (SELECT / WITH … SELECT / VALUES / EXPLAIN [ANALYZE] of a read, plain EXPLAIN of a write): ` +
-      `${verdict.reason}. Use 'wi-impl ad sql update' (UPDATE/DELETE), 'sql insert' (INSERT) or 'sql modify' (DDL) ` +
+      `${verdict.reason}. Use 'wi-impl ad sql update' (UPDATE/DELETE), 'sql insert' (INSERT) or 'sql modify' (DDL, DO blocks) ` +
       `for writes. If a column name collides with a keyword, double-quote it.`,
     { code: "SQL_NOT_READ_ONLY", details: { reason: verdict.reason } },
   );
@@ -302,11 +302,11 @@ export function assertReadOnlySql(sql: string, command = "sql run"): void {
 
 /** The statements each write subcommand accepts (first word, after comments). */
 const WRITE_VERBS = {
-  update: { verbs: ["update", "delete"], label: "UPDATE / DELETE", other: "Use 'sql insert' for INSERT, 'sql modify' for DDL" },
-  insert: { verbs: ["insert"], label: "INSERT", other: "Use 'sql update' for UPDATE/DELETE, 'sql modify' for DDL" },
+  update: { verbs: ["update", "delete"], label: "UPDATE / DELETE", other: "Use 'sql insert' for INSERT, 'sql modify' for DDL and DO blocks" },
+  insert: { verbs: ["insert"], label: "INSERT", other: "Use 'sql update' for UPDATE/DELETE, 'sql modify' for DDL and DO blocks" },
   modify: {
-    verbs: ["alter", "create", "drop", "truncate", "comment", "grant", "revoke", "reindex", "refresh", "cluster"],
-    label: "DDL (ALTER / CREATE / DROP / TRUNCATE / COMMENT / GRANT / REVOKE / REINDEX / REFRESH / CLUSTER)",
+    verbs: ["alter", "create", "drop", "truncate", "comment", "grant", "revoke", "reindex", "refresh", "cluster", "do"],
+    label: "DDL (ALTER / CREATE / DROP / TRUNCATE / COMMENT / GRANT / REVOKE / REINDEX / REFRESH / CLUSTER) and DO blocks",
     other: "Use 'sql update' for UPDATE/DELETE, 'sql insert' for INSERT",
   },
 } as const;

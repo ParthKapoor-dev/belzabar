@@ -1,4 +1,4 @@
-import { CliError, defineSubcommands, failWithData, ok, type CommandModule, type CommandResult } from "@belzabar/core";
+import { CliError, defineSubcommands, failWithData, ok, type CommandContext, type CommandModule, type CommandResult } from "@belzabar/core";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { assertEnvsAlone, fanOut, isFanOut, parseEnvsFlag, presentFanOut, type FanOutData } from "../../lib/fan-out";
 import { subcommandHelp } from "../../lib/args/subcommand-help";
@@ -18,7 +18,8 @@ import {
 import { normalizeSqlDatabases } from "../../lib/sql/selector";
 import { assertNoParameterMarkers, assertReadOnlySql, assertWriteSql, buildExplainSql, checkReadOnlySql, splitSqlStatements } from "../../lib/sql/read-only";
 import { readSqlSource } from "../../lib/sql/source";
-import { buildTypedSql, readTypedRows } from "../../lib/sql/typed";
+import { duplicateColumns, duplicateColumnsWarning, duplicateKeys } from "../../lib/sql/columns";
+import { buildTypedSql, readTypedRows, typedCell } from "../../lib/sql/typed";
 import { parseSqlParams, renderSpelOrThrow, type SpelRender } from "../../lib/sql/spel-render";
 import {
   buildDescribeQuery,
@@ -469,11 +470,21 @@ async function executeRead(
   database: NormalizedSqlDatabase,
   context: Awaited<ReturnType<typeof loadSqlExecutionContext>>,
   args: SqlArgs,
+  warn: (message: string) => void,
 ): ReturnType<typeof executeSqlReadQuery> {
-  if (!args.typed) return executeSqlReadQuery({ query, database, context, raw: args.raw });
+  const warnDuplicates = (names: string[]) => {
+    if (names.length > 0) warn(duplicateColumnsWarning(names));
+  };
+  if (!args.typed) {
+    const result = await executeSqlReadQuery({ query, database, context, raw: args.raw });
+    warnDuplicates(duplicateColumns(query, result.rows));
+    return result;
+  }
   const sent = buildTypedSql(query);
   try {
     const result = await executeSqlReadQuery({ query: sent, database, context, raw: args.raw });
+    const cell = typedCell(result.rows[0]);
+    if (typeof cell === "string") warnDuplicates(duplicateKeys(cell));
     return { ...result, query, rows: readTypedRows(result.rows) };
   } catch (e) {
     if (e instanceof CliError && e.details && typeof e.details === "object" && "query" in e.details) {
@@ -493,6 +504,10 @@ const BATCH = {
 /** Read statements of a batch in flight at once. */
 const READ_CONCURRENCY = 4;
 
+/** A multi-row RETURNING: the rows are in, but the platform answered HTTP 500. */
+const returningWarning = (rows: number) =>
+  `The server answered HTTP 500 because it can return only one generated value; the insert itself is committed (${rows} row(s), listed in generatedKeys). Do not run it again.`;
+
 /**
  * Several statements in one call: the database, the operation and the
  * template load once, then each statement is one POST (a separate process per
@@ -505,23 +520,25 @@ async function runSqlBatch(
   statements: string[],
   args: SqlArgs,
   envDefault: ReturnType<typeof sqlDefaultDb>,
-  outputMode: "human" | "llm",
+  context: CommandContext,
 ): Promise<CommandResult<SqlData>> {
   const [dbContext, executionContext] = await Promise.all([
     resolveSqlDbContext({ requestedDb: args.db, envDefault }),
     BATCH[action].load(),
   ]);
   const database = dbContext.resolution.selected;
-  if (action !== "run") await confirmSqlWrite(args, action, database, outputMode);
+  if (action !== "run") await confirmSqlWrite(args, action, database, context.outputMode);
 
   const runOne = async (query: string, index: number): Promise<SqlBatchResult> => {
     const sent = action === "run" ? {} : { executedAt: new Date().toISOString() };
     try {
       if (action === "run") {
-        const { database: _db, query: _q, ...result } = await executeRead(query, database, executionContext, args);
+        const { database: _db, query: _q, ...result } = await executeRead(query, database, executionContext, args, (m) => context.warn(`Statement ${index}: ${m}`));
         return { index, query, ok: true, ...result };
       }
       const { database: _db, query: _q, ...result } = await BATCH[action].execute({ query, database, context: executionContext, raw: args.raw });
+      const keys = (result as { generatedKeys?: unknown[] }).generatedKeys;
+      if (keys) context.warn(`Statement ${index}: ${returningWarning(keys.length)}`);
       return { index, query, ok: true, ...sent, ...result };
     } catch (e) {
       // a stopped env fails every statement the same way: report it once.
@@ -670,7 +687,7 @@ const command: CommandModule<SqlArgs, SqlData | FanOutData<SqlData>> = {
     const envDefault = sqlDefaultDb(context.env.name);
 
     if (args.statements && (args.action === "run" || args.action === "update" || args.action === "insert" || args.action === "modify")) {
-      return runSqlBatch(args.action, args.statements, args, envDefault, context.outputMode);
+      return runSqlBatch(args.action, args.statements, args, envDefault, context);
     }
 
     if (args.action === "tables" || args.action === "describe") {
@@ -708,7 +725,7 @@ const command: CommandModule<SqlArgs, SqlData | FanOutData<SqlData>> = {
         loadSqlExecutionContext(),
       ]);
 
-      const result = await executeRead(args.query as string, dbContext.resolution.selected, executionContext, args);
+      const result = await executeRead(args.query as string, dbContext.resolution.selected, executionContext, args, context.warn);
 
       const data: SqlRunData = {
         action: "run",
@@ -825,6 +842,7 @@ const command: CommandModule<SqlArgs, SqlData | FanOutData<SqlData>> = {
         executionTime: result.executionTime,
         raw: result.raw,
       };
+      if (result.generatedKeys) context.warn(returningWarning(result.rowsAffected));
 
       return ok(data);
     }

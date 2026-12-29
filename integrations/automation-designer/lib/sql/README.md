@@ -10,7 +10,8 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
 | `executor.ts` | `sqlDefaultDb`, `resolveSqlDbContext`, `load*Context` (operation + template chain) and `executeSqlReadQuery` / `executeSqlUpdate` / `executeSqlInsert` / `executeSqlModify`. |
 | `payload.ts` | `buildSqlReadPayload`: the template chain with the DB account and query written into its SQL slot. |
 | `read-only.ts` | The client-side gates: read (`checkReadOnlySql`, `assertReadOnlySql`, `splitExplain`, `buildExplainSql`), write (`checkWriteSql`, `assertWriteSql`), `splitSqlStatements` and bind parameters (`findParameterMarker`, `assertNoParameterMarkers`). |
-| `typed.ts` | `sql run --typed`: `buildTypedSql` (the statement wrapped as `select to_json(row) from (<statement>) row`) and `readTypedRows` (the JSON rows parsed back; an integer beyond 2^53 kept as exact text). |
+| `columns.ts` | Result columns sharing a name, of which a row keeps one: `duplicateColumns` (from the outermost select list, only where the name is certain), `duplicateKeys` (from a `--typed` row's text) and the warning. |
+| `typed.ts` | `sql run --typed`: `buildTypedSql` (the statement wrapped as `select to_json(row) from (<statement>) row`) and `readTypedRows` (the JSON rows parsed back; a number a JavaScript number cannot hold exactly kept as its text). |
 | `spel-render.ts` | `sql explain --param`: `parseSqlParams` and `renderSpel` / `renderSpelOrThrow` (a step's `#{name}`, `#{a.b[0]}` and `#{QUOTE.SQL:name}` blocks rendered locally; any other block is named in `SQL_SPEL_UNRENDERED`). |
 | `source.ts` | `readSqlSource`: the SQL from the argument, `--file <path>` or stdin (`-`). |
 | `schema.ts` | `sql tables` / `sql describe`: the information_schema queries (names as quoted literals), `parseTableName`, and the row readers. |
@@ -40,7 +41,7 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
   operation and template load once, then one POST each) with one result each; reads run 4 at
   a time, writes in order, stopping at the first failure. Any failure is `SQL_BATCH_FAILED` with every result in `data`.
 - **Write gate.** `update` takes UPDATE / DELETE (also after WITH), `insert` INSERT, `modify`
-  DDL. An empty or comment-only statement (the server runs it and reports success) is
+  DDL and `DO` blocks. An empty or comment-only statement (the server runs it and reports success) is
   `SQL_EMPTY_STATEMENT`; another kind is `SQL_WRONG_STATEMENT`. Checked at parse time and again
   in the executors (the TUI calls them directly).
 - **Bind-parameter gate.** The server runs run / explain / update / insert statements through
@@ -57,7 +58,9 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
   --typed` lets the database type them: the statement runs as a subquery of `to_json`, so it
   must be SELECT / WITH / VALUES / TABLE (`SQL_TYPED_UNSUPPORTED` otherwise); `data.query`
   stays the statement as given (a failure's `details.sentQuery` is the wrapped text).
-- `insert … RETURNING <col>` returns the generated values.
+- `insert … RETURNING <col>` returns the generated values. With more than one value the platform
+  answers 500 after committing the insert (live 2026-12-29); the result is ok with
+  `generatedKeys`, no `statusCode`, and a warning.
 - Without a PUBLIC chain category on the env the posted chain cannot run:
   `SQL_NO_EXECUTABLE_CATEGORY`. The lookup has failed once on an env where it worked seconds
   later, so it is retried once (after 1.5 s) and the error names the failed lookup

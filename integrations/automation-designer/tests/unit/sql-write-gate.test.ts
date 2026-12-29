@@ -40,6 +40,14 @@ describe("write statement gate", () => {
     expect(checkWriteSql("/* alter */ select 1", "modify")).toMatch(/not DDL/);
   });
 
+  test("a DO block is modify's; update, insert and run refuse it (D4)", () => {
+    const block = "DO $tag$ BEGIN UPDATE t SET a = 1; UPDATE t SET b = 2; END; $tag$";
+    expect(parse(["modify", block, "--yes"])).toMatchObject({ action: "modify", query: block });
+    expect(parse(["modify", "do language plpgsql $$ begin null; end $$", "--yes"]).action).toBe("modify");
+    for (const kind of ["update", "insert"]) expect(() => parse([kind, block, "--yes"])).toThrow(/'sql modify' for DDL and DO blocks/);
+    expect(code(() => parse(["run", block]))).toBe("SQL_NOT_READ_ONLY");
+  });
+
   test("the executor refuses too (the TUI calls it directly), before any request", async () => {
     let err: any;
     try {

@@ -34,6 +34,13 @@ describe("readTypedRows", () => {
   });
 });
 
+describe("numbers JSON cannot hold", () => {
+  test("a long numeric keeps every digit; an equal value stays a number (D8)", () => {
+    const cell = '{"n":0.12345678901234567890123,"m":12345678901234567.25,"x":1.50,"e":1e2,"f":0.1}';
+    expect(readTypedRows([{ [ROW]: cell }])).toEqual([{ n: "0.12345678901234567890123", m: "12345678901234567.25", x: 1.5, e: 100, f: 0.1 }]);
+  });
+});
+
 describe("parseArgs", () => {
   test("--typed is opt-in; each statement is checked", () => {
     expect(parse(["run", "select 1"]).typed).toBeUndefined();
