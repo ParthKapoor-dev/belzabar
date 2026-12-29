@@ -56,7 +56,8 @@ Data: {pattern, in[], total, matches[{method, category, state, uuid, step,
 stepDescription?, kind (sql|code|spel|call|description|test), field, line,
 excerpt}], coverage {scope, scanned, unscanned, errors?[], indexAgeMinutes,
 indexSource, skippedCategories?, unknownCategories?[{name, suggestions[]}]}}.
-`excerpt` is the trimmed line, cut at 200 characters.
+`excerpt` is the trimmed line; a longer one is cut to 200 characters around the
+match. A long sweep prints its progress on stderr every 10 s, also with --llm.
 
 Examples:
   wi-impl ad grep 'delete\s+from\s+orders' --category Orders,Billing -i

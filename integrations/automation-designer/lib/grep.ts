@@ -9,9 +9,10 @@
 // `--include tests` reads each method's suite fresh.
 
 import { join } from "path";
-import { BELZ_CONFIG_DIR, Cache, CliError, lifecycle } from "@belzabar/core";
+import { BELZ_CONFIG_DIR, Cache, CliError } from "@belzabar/core";
 import { isNotFound, pool, readBody, readBodyCached, refsKey, stubFromBody } from "./callers";
 import type { MethodFinderMethod } from "./method-finder";
+import { progressTicker } from "./progress";
 import { parseV2Method } from "./parser/v2";
 import { fetchSuite } from "./test-cases/suite";
 import type { HydratedMethod } from "./types/common";
@@ -134,9 +135,16 @@ export function compilePattern(pattern: string, ignoreCase: boolean): RegExp {
   }
 }
 
-function excerpt(line: string): string {
+/** The trimmed line; a long one is cut to EXCERPT_MAX characters around the match, `…` where it was cut. */
+export function excerpt(line: string, re: RegExp): string {
   const t = line.trim();
-  return t.length > EXCERPT_MAX ? `${t.slice(0, EXCERPT_MAX)}…` : t;
+  if (t.length <= EXCERPT_MAX) return t;
+  const m = re.exec(t) ?? re.exec(line); // a match on the outer spaces only: the start will do
+  const at = m && m.input === t ? m.index : 0;
+  const room = Math.max(0, EXCERPT_MAX - (m?.[0].length ?? 0));
+  const start = Math.min(Math.max(0, at - Math.floor(room / 2)), t.length - EXCERPT_MAX);
+  const end = start + EXCERPT_MAX;
+  return `${start > 0 ? "…" : ""}${t.slice(start, end)}${end < t.length ? "…" : ""}`;
 }
 
 function matchTexts(m: MethodFinderMethod, texts: StepText[], re: RegExp, kinds: ReadonlySet<GrepKind>): GrepMatch[] {
@@ -155,7 +163,7 @@ function matchTexts(m: MethodFinderMethod, texts: StepText[], re: RegExp, kinds:
         kind: t.kind,
         field: t.field,
         line: i + 1,
-        excerpt: excerpt(line),
+        excerpt: excerpt(line, re),
       });
     });
   }
@@ -180,12 +188,8 @@ export async function grepMethods(
   const matches: GrepMatch[] = [];
   const errors: string[] = [];
   let scanned = 0;
-  let done = 0;
   const total = opts.methods.length + (opts.uuids?.length ?? 0);
-  const tick = () => {
-    done++;
-    if (total > 20 && (done % 50 === 0 || done === total)) lifecycle.notice(`Reading method bodies: ${done}/${total}`);
-  };
+  const tick = progressTicker("Searching methods", total);
   const tests = async (m: MethodFinderMethod) => {
     if (!opts.kinds.has("test")) return;
     try {

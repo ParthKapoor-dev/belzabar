@@ -6,7 +6,7 @@
 // reading and caching are shared with `ad callers` (lib/callers.ts); extraction and matching
 // live in lib/grep.ts.
 
-import { CliError, defineArgs, levenshtein, lifecycle, normalizeSearchText, ok, type CommandModule } from "@belzabar/core";
+import { CliError, defineArgs, levenshtein, normalizeSearchText, ok, type CommandModule } from "@belzabar/core";
 import { resolveMethodRef } from "@belzabar/core/platform";
 import { loadDirtyMethods, loadOrBuildMethodFinderIndex } from "../../lib/method-finder";
 import { compilePattern, GREP_INCLUDES, GREP_KINDS, grepMethods, type GrepCoverage, type GrepInclude, type GrepKind, type GrepMatch } from "../../lib/grep";
@@ -118,9 +118,6 @@ const command: CommandModule<GrepArgs, GrepData> = {
     const { index, source } = await loadOrBuildMethodFinderIndex({
       refresh: a.refresh,
       maxAgeMs: CALLERS_INDEX_MAX_AGE_MS,
-      onProgress: ({ done, total, category }) => {
-        if (done === 1 || done === total || done % 10 === 0) lifecycle.notice(`Indexing AD methods: ${done}/${total} categories (${category})`);
-      },
     });
     const ageMinutes = Math.round((Date.now() - index.generatedAt) / 60000);
     if (source === "cache") {

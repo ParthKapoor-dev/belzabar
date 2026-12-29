@@ -76,7 +76,7 @@ interface StepSide {
 interface StepDiff {
   left: StepSide;
   right: StepSide;
-  /** Both steps have a body text (SQL, code or SpEL expression) and it is identical. */
+  /** The two body texts (SQL, code, SpEL expression) are identical; for two steps without one (a call), the steps are. */
   sameBody: boolean;
   /** Unified-diff hunks from the left body to the right ([] when equal or no body). */
   textDiff: string[];
@@ -449,7 +449,7 @@ async function executeStepDiff(
     step: {
       left: side(a, sa, args.step.left),
       right: side(methodB, sb, args.step.right),
-      sameBody: bodyA !== null && bodyA === bodyB,
+      sameBody: bodyA === null && bodyB === null ? differences.length === 0 : bodyA === bodyB,
       textDiff,
     },
   });

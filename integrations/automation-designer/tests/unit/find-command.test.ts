@@ -130,7 +130,7 @@ describe("find --raw honours --limit", () => {
 });
 
 describe("find index rebuild", () => {
-  test("reports progress per category and keeps chain-category id + trimmed uuids", async () => {
+  test("lists every category and keeps chain-category id + trimmed uuids", async () => {
     using _cfg = withTempEnvConfig({ envs: { "t-find": { url: "https://t-find.test" } }, activeEnv: "t-find" });
     const cats = [
       { id: 1135, uuid: "4e98700b2524e2accd47b4addf95ceca    ", automationSystemUuid: "4037ada88a1a3ac30a1c9e63b6b0eed6    ", name: "Test-Tester" },
@@ -141,9 +141,7 @@ describe("find index rebuild", () => {
       "GET /rest/api/automation/services*": respond({ json: { currentOffset: 3, result: cats } }),
       "GET /rest/api/automation/methods*": respond({ json: { methodList: [] } }),
     }).install();
-    const seen: Array<[number, number]> = [];
-    const { index } = await loadOrBuildMethodFinderIndex({ refresh: true, onProgress: (p) => seen.push([p.done, p.total]) });
-    expect(seen).toEqual([[1, 3], [2, 3], [3, 3]]);
+    const { index } = await loadOrBuildMethodFinderIndex({ refresh: true });
     const tp = index.categories.find((c) => c.name === "Test-Tester")!;
     expect(tp).toMatchObject({ chainCategoryId: 1135, uuid: "4e98700b2524e2accd47b4addf95ceca", systemUuid: "4037ada88a1a3ac30a1c9e63b6b0eed6" });
     expect(ff.requests.filter((r) => r.url.includes("/automation/methods")).length).toBe(3);

@@ -97,6 +97,15 @@ describe("ad diff --step", () => {
     expect(data.step.textDiff).toEqual([]);
   });
 
+  test("call steps have no body text: sameBody is whether the steps are identical", async () => {
+    using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
+    const call = (orderIndex: number, methodName: string) => ({ ...sqlStep(orderIndex, ""), kind: "EXISTING_SERVICE", serviceName: "Svc", methodName });
+    spies.push(spyOn(adApi, "fetchMethod").mockImplementation(async (uuid: string) => method(uuid, "m", [call(1, "a.b"), call(2, "a.b"), call(3, "c.d")]) as any));
+    const step = async (pair: string) => ((await runCommand(diffCommand, [A, "--step", pair], { env: "t-dev" })).envelope!.data as any);
+    expect(await step("1:2")).toMatchObject({ changed: false, step: { sameBody: true, textDiff: [] } });
+    expect(await step("1:3")).toMatchObject({ changed: true, step: { sameBody: false } });
+  });
+
   test("two steps of one method: one read", async () => {
     using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
     stubMethods();

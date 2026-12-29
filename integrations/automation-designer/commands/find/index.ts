@@ -1,4 +1,4 @@
-import { CliError, type CommandModule, defineSubcommands, type FieldSelection, FINDER_INDEX_TTL_MS, type FlagsSpec, lifecycle, ok, openUrlInBrowser, parseFieldList, projectRow } from "@belzabar/core";
+import { CliError, type CommandModule, defineSubcommands, type FieldSelection, FINDER_INDEX_TTL_MS, type FlagsSpec, ok, openUrlInBrowser, parseFieldList, projectRow } from "@belzabar/core";
 import { abbreviate } from "../../lib/compact";
 import { adApi } from "../../lib/api/index";
 import { spawn } from "node:child_process";
@@ -373,16 +373,7 @@ const command: CommandModule<FindArgs, FindData> = {
       });
     }
 
-    // a rebuild walks every category (minutes on big envs) — report progress
-    // on stderr (human mode; lifecycle.notice is silent with --llm).
-    const { index, source } = await loadOrBuildMethodFinderIndex({
-      refresh,
-      onProgress: ({ done, total, category }) => {
-        if (done === 1 || done === total || done % 10 === 0) {
-          lifecycle.notice(`Indexing AD methods: ${done}/${total} categories (${category})`);
-        }
-      },
-    });
+    const { index, source } = await loadOrBuildMethodFinderIndex({ refresh });
     const ageMs = Math.max(0, Date.now() - index.generatedAt);
 
     if (source === "cache") {

@@ -25,7 +25,8 @@ Defaults to Zed (run in its two-file diff mode). Three modes:
     --step 3:4 step 3 of <uuidA> with step 4 of <uuidB> (numbers as in
     `wi-impl ad show`). data.step: {left, right: {uuid, name, state, step,
     kind, description}, sameBody, textDiff (unified-diff lines of the decoded
-    SQL / code / SpEL)}; changed/differences cover the step's logic view
+    SQL / code / SpEL)}; sameBody of two steps without a body text (a
+    method call) is whether the steps are identical; changed/differences cover the step's logic view
     (body, call, mappings, outputs, conditions, account; not its position or
     description). The files hold the two body texts (.sql / .js / .txt), or
     the logic view for other step kinds. A missing step is STEP_NOT_FOUND;

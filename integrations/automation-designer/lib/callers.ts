@@ -22,10 +22,11 @@
 //     httpRequest is matched; the slim reference index is cached 1 h.
 
 import { join } from "path";
-import { BELZ_CONFIG_DIR, Cache, CliError, isObj, lifecycle, str, type Obj } from "@belzabar/core";
+import { BELZ_CONFIG_DIR, Cache, CliError, isObj, str, type Obj } from "@belzabar/core";
 import type { PdRefItem } from "@belzabar/pd/lib/ad-refs";
 import { fetchRawMethod } from "./api/v2";
 import { adApi } from "./api/index";
+import { progressTicker } from "./progress";
 import { normalizeUuid } from "@belzabar/core/platform";
 import type { MethodFinderIndex, MethodFinderMethod } from "./method-finder";
 import type { HydratedMethod } from "./types/common";
@@ -390,8 +391,8 @@ export async function findAdCallers(
     }
   });
 
-  let done = 0;
   const work = [...toRead.filter((m) => !refsByUuid.has(m.uuid)), ...[...candidates].filter((m) => !toRead.includes(m))];
+  const tick = progressTicker("Reading method bodies", work.length);
   await pool(work, async (m) => {
     const key = refsKey(m, dirty);
     try {
@@ -400,8 +401,7 @@ export async function findAdCallers(
       if (dirty.has(m.uuid.toLowerCase()) && isNotFound(e)) deleted.add(m.uuid); // deleted by wi-impl
       else errors.push(`${m.categoryName}/${m.methodName} (${m.uuid}): ${e instanceof Error ? e.message : String(e)}`);
     }
-    done++;
-    if (work.length > 20 && (done % 50 === 0 || done === work.length)) lifecycle.notice(`Reading method bodies: ${done}/${work.length}`);
+    tick();
   });
 
   const callers: AdCaller[] = [];

@@ -1,11 +1,13 @@
 // `ad grep`: regex over step texts (SQL and code decoded from base64, SpEL, input values),
 // scoped by category (method index + per-version cached bodies) or by uuid. Real sanitized
 // "Example services" callers fixtures and a real V2 body with base64 SQL, through fakeFetch.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "fs";
 import { fakeFetch, fixture, respond, runCommand, withTempEnvConfig, type RecordedRequest } from "@belzabar/core/testing";
 import grepCommand from "../../commands/grep/index";
-import { stepTextsOf } from "../../lib/grep";
+import { excerpt, stepTextsOf } from "../../lib/grep";
+import { progressTicker } from "../../lib/progress";
+import { lifecycle } from "@belzabar/core";
 
 const FIX = `${import.meta.dir}/../fixtures`;
 const CAT = "4423ad307059bc3fc6859804c9bd12e0"; // "Example services"
@@ -91,6 +93,35 @@ describe("ad grep command", () => {
     expect(await code(["x", "--all", "--in", "sql,nope"])).toBe("INVALID_VALUE");
     expect(ff.requests).toEqual([]);
     expect(await code(["x", "--category", "Nope"])).toBe("CATEGORY_NOT_FOUND");
+  });
+});
+
+describe("long lines and long sweeps", () => {
+  test("a long line is cut around the match, which is always in the excerpt", () => {
+    const line = `${"a".repeat(500)} NEEDLE ${"b".repeat(500)}`;
+    const mid = excerpt(line, /NEEDLE/);
+    expect(mid).toMatch(/^…a+ NEEDLE b+…$/);
+    expect(mid.length).toBe(202);
+    expect(excerpt(`NEEDLE ${"b".repeat(500)}`, /NEEDLE/)).toMatch(/^NEEDLE b+…$/);
+    expect(excerpt(`${"a".repeat(500)} NEEDLE`, /NEEDLE/)).toMatch(/^…a+ NEEDLE$/);
+    expect(excerpt(line, /N.*b/)).toStartWith("…NEEDLE b"); // longer than the excerpt: from its start
+    expect(excerpt("  short NEEDLE ", /NEEDLE/)).toBe("short NEEDLE");
+  });
+
+  test("progress goes to stderr when time has passed, and the end only after an earlier line", () => {
+    const said: string[] = [];
+    const spy = spyOn(lifecycle, "progress").mockImplementation((m: string) => void said.push(m));
+    try {
+      const quick = progressTicker("Quick", 2);
+      quick();
+      quick();
+      expect(said).toEqual([]);
+      const slow = progressTicker("Slow", 3, 0);
+      for (const c of ["x", "y", "z"]) slow(c);
+      expect(said).toEqual(["Slow: 1/3 (x)", "Slow: 2/3 (y)", "Slow: 3/3 (z)"]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

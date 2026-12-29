@@ -1,5 +1,6 @@
 import { apiFetch, asObj, Cache, CliError, Config, containsWordStart, dedupeBy, FINDER_INDEX_TTL_MS, finderIndexStore, levenshtein, normalizeSearchText, numLike, readJsonOrNull, scoreText, strOrNull, tokenize } from "@belzabar/core";
 import { METHOD_FINDER_INDEX, methodIndexDirtyKey } from "@belzabar/core/platform";
+import { progressTicker } from "./progress";
 
 const CATEGORY_PAGE_LIMIT = 2000;
 const METHOD_PAGE_LIMIT = 100;
@@ -295,22 +296,14 @@ interface RawMethodRecord {
   updatedOn: number;
 }
 
-interface IndexProgress {
-  done: number;
-  total: number;
-  category: string;
-}
-
 export async function loadOrBuildMethodFinderIndex(options: {
   refresh: boolean;
-  /** Called after each category is indexed (a refresh takes minutes). */
-  onProgress?: (p: IndexProgress) => void;
   /** Rebuild a cached index generated longer ago than this (default: the 7-day TTL). */
   maxAgeMs?: number;
 }): Promise<MethodFinderCacheResult> {
   const loaded = await indexStore.loadOrBuild({
     refresh: options.refresh,
-    build: () => buildMethodFinderIndex(options.onProgress),
+    build: buildMethodFinderIndex,
     reuse: (cached) => {
       const age = Date.now() - cached.generatedAt;
       const partial = !!cached.partial || (cached.skippedCategories?.length ?? 0) > 0;
@@ -478,14 +471,14 @@ function buildMethodUrl(categoryName: string, methodUuid: string): string {
 
 const CATEGORY_CONCURRENCY = 4;
 
-async function buildMethodFinderIndex(onProgress?: (p: IndexProgress) => void): Promise<MethodFinderIndex> {
+async function buildMethodFinderIndex(): Promise<MethodFinderIndex> {
   const buildStartedAt = Date.now();
   const categories = await fetchAllCategories();
   const skippedCategories: MethodFinderIndex["skippedCategories"] = [];
   // Category order is kept (results land by index); fetches run a few at a time.
   const perCategory: MethodFinderMethod[][] = new Array(categories.length);
   let next = 0;
-  let done = 0;
+  const tick = progressTicker("Indexing AD methods, categories", categories.length);
   const worker = async () => {
     for (let i = next++; i < categories.length; i = next++) {
       const category = categories[i]!;
@@ -500,7 +493,7 @@ async function buildMethodFinderIndex(onProgress?: (p: IndexProgress) => void): 
           reason: result.error,
         });
       }
-      onProgress?.({ done: ++done, total: categories.length, category: category.name });
+      tick(category.name);
     }
   };
   await Promise.all(Array.from({ length: Math.min(CATEGORY_CONCURRENCY, categories.length) }, worker));

@@ -4,7 +4,7 @@
 // components — call the given method. Read-only. Scope and caching are
 // documented in lib/callers.ts.
 
-import { CliError, defineArgs, lifecycle, ok, type CommandModule } from "@belzabar/core";
+import { CliError, defineArgs, ok, type CommandModule } from "@belzabar/core";
 import { resolveMethodRef } from "@belzabar/core/platform";
 import { loadDirtyMethods, loadOrBuildMethodFinderIndex } from "../../lib/method-finder";
 import {
@@ -85,9 +85,6 @@ const command: CommandModule<CallersArgs, CallersData> = {
     const { index, source } = await loadOrBuildMethodFinderIndex({
       refresh,
       maxAgeMs: CALLERS_INDEX_MAX_AGE_MS,
-      onProgress: ({ done, total, category }) => {
-        if (done === 1 || done === total || done % 10 === 0) lifecycle.notice(`Indexing AD methods: ${done}/${total} categories (${category})`);
-      },
     });
     const ageMinutes = Math.round((Date.now() - index.generatedAt) / 60000);
     if (source === "cache") {
