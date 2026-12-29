@@ -19,6 +19,7 @@ import {
   type ComponentTreeNode,
   type FoundNode,
   type HttpCallDetail,
+  type HttpInput,
   type KeyMatch,
   type VarDetail,
 } from "../../lib/extract";
@@ -127,6 +128,9 @@ function httpRows(page: HydratedPage, fields: string[] | null): Row[] {
     return pickFields(full, fields ? ["index", ...fields] : DEFAULT_HTTP_FIELDS);
   });
 }
+
+/** An input's value for a table: what the request body sends, else what the metadata binds. */
+const inputText = (b: HttpInput): string => (b.sendsNull ? "null" : b.bodyValue ?? b.bindingVariable);
 
 /** `--components`: one line per node, one space of indent per level. */
 function componentLines(node: ComponentTreeNode, depth = 0, out: string[] = []): string[] {
@@ -637,7 +641,7 @@ const command: CommandModule<ShowArgs, ShowData> = {
     const cell = (v: unknown, max = 60) => (v === undefined ? "—" : Array.isArray(v) ? v.join(", ") || "—" : truncate(v, max));
 
     const inputsCell = (v: unknown) =>
-      cell((v as HttpCallDetail["inputBindings"] | undefined)?.map((b) => `${b.fieldCode}=${truncate(b.bindingVariable.replace(/\s+/g, " ") || '""', 40)}`));
+      cell((v as HttpCallDetail["inputBindings"] | undefined)?.map((b) => `${b.fieldCode}=${truncate(inputText(b).replace(/\s+/g, " ") || '""', 40)}${b.sent === false ? " (not sent)" : ""}`));
 
     // --vars (rows carry only the requested fields; see --fields)
     if (data.vars) {
@@ -773,8 +777,8 @@ const command: CommandModule<ShowArgs, ShowData> = {
       if (h.inputBindings.length > 0) {
         ui.section("Input Bindings");
         ui.table(
-          ["Field Code", "Binding Variable"],
-          h.inputBindings.map(b => [b.fieldCode, b.bindingVariable])
+          ["Field Code", "Value", "Sent"],
+          h.inputBindings.map(b => [b.fieldCode, inputText(b), b.sent === undefined ? "?" : b.sent ? "yes" : "no"])
         );
       }
 

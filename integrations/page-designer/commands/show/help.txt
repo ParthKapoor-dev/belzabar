@@ -48,9 +48,16 @@ Flags:
                       http   index,label,callId,adId,serviceUuid,method,
                              triggers,inputs,outputs,errorOutputs,
                              inProgressVar,eventMeta
-                      inputs = [{fieldCode, bindingVariable}]: each input the
-                      call sends to its AD method and what it is bound to (the
-                      expression, else the fixed value), as in --http-detail.
+                      inputs = [{fieldCode, bindingVariable, sent}], as
+                      inputBindings in --http-detail: each input listed for the
+                      call and what it is bound to (the expression, else the
+                      fixed value). sent is read from the stored request body:
+                      false = the body leaves the input out (the AD method gets
+                      nothing for it). sendsNull: true = the body sends a
+                      literal null. bodyValue = what the body sends when it is
+                      not bindingVariable ("\"null\"" is the text null).
+                      bodyOnly: true = only the body has it.
+                      No sent = the body could not be read.
                       One call per page answers "which calls send input X to
                       method Y": --http --fields label,adId,inputs
                       `--fields all` = every field.

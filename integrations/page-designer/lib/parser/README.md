@@ -10,6 +10,7 @@ accumulate as `parseWarnings` on the page.
 | `nodes.ts` | Layout walker → discriminated `ParsedNode` tree (`parseLayout`; `rootPath` parses a subtree stored elsewhere, e.g. a form's `layoutConfig`); `walkParsed`, `findNode` |
 | `variables.ts` | User-defined and derived variables from both config formats; `isDerivedEntry` |
 | `http.ts` | HTTP calls from `httpRequests.userDefined` and the legacy flat `http` array, in order, tagged with their bucket; extracts the AD method id from `/chain/execute/<id>`; handler targets and triggers are bare variable names (`{%x%}`, `this.x`, `pageContext.x` → `x`), and `handler.data` assignments join the success mappings |
+| `http-body.ts` | `bodyEntries`: top-level key → value text of a stored `request.body` (an object literal whose values may be bindings or JS, so scanned, not parsed); null when it cannot be read |
 
 ## Contracts
 

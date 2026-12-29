@@ -4,6 +4,7 @@
 import { isObj } from "@belzabar/core";
 import { baseVariable, walkConfig, type ConfigArea, type EventHandler } from "./config-walk";
 import { formConfigs, targetVariable } from "./form-config";
+import { bodyEntries } from "./parser/http-body";
 import { walkParsed } from "./parser/nodes";
 import { buildVarGraph, type VarGraphEntry } from "./var-graph";
 import type { HydratedPage, ParsedNode, PageHttpRequest, RawPageResponse } from "./types/common";
@@ -111,6 +112,20 @@ export function httpSummary(page: HydratedPage): HttpCallSummary[] {
   }));
 }
 
+export interface HttpInput {
+  fieldCode: string;
+  /** The binding expression, else the fixed value; "" when neither is set. */
+  bindingVariable: string;
+  /** Whether the request body has the key. Absent when the body cannot be read. */
+  sent?: boolean;
+  /** The body sends a literal `null`. */
+  sendsNull?: true;
+  /** What the body sends, when it is not `bindingVariable` (`"null"` with its quotes is the text null). */
+  bodyValue?: string;
+  /** The body sends it, but the service-call metadata does not list it. */
+  bodyOnly?: true;
+}
+
 export interface HttpCallDetail {
   index: number;
   label: string;
@@ -120,7 +135,7 @@ export interface HttpCallDetail {
   url: string | null;
   triggers: string[];
   triggerFilter: string | null;
-  inputBindings: Array<{ fieldCode: string; bindingVariable: string }>;
+  inputBindings: HttpInput[];
   successMappings: Array<{ variable: string; expression: string }>;
   errorHandler: unknown[];
   inProgressVar: string | null;
@@ -130,9 +145,33 @@ export interface HttpCallDetail {
   eventMeta: Record<string, unknown> | null;
 }
 
-/** The inputs a call sends to its AD method: name, and the binding expression (else the fixed value). */
-export function inputsOf(c: PageHttpRequest): HttpCallDetail["inputBindings"] {
-  return c.inputBindings.map((b) => ({ fieldCode: b.fieldCode, bindingVariable: b.bindingVariable ?? String(b.value ?? "") }));
+/**
+ * A call's inputs: the ones its metadata lists (name, and the binding expression or fixed
+ * value), each marked with what the request body does with it, then any only the body has.
+ */
+export function inputsOf(c: PageHttpRequest): HttpInput[] {
+  const body = bodyEntries(c.requestBody);
+  const listed = c.inputBindings.map((b): HttpInput => {
+    const input: HttpInput = { fieldCode: b.fieldCode, bindingVariable: b.bindingVariable ?? String(b.value ?? "") };
+    if (!body) return input;
+    const value = body.get(b.fieldCode);
+    if (value === undefined) return { ...input, sent: false };
+    return { ...input, sent: true, ...bodyMark(value, input.bindingVariable, b.value) };
+  });
+  const names = new Set(c.inputBindings.map((b) => b.fieldCode));
+  const extra = [...(body ?? [])]
+    .filter(([key]) => !names.has(key))
+    .map(([key, value]): HttpInput => ({ fieldCode: key, bindingVariable: value, sent: true, ...(value === "null" ? { sendsNull: true as const } : {}), bodyOnly: true }));
+  return [...listed, ...extra];
+}
+
+/** What to say about a sent input beyond its binding: a literal null, or another value than the metadata shows. */
+function bodyMark(value: string, shown: string, fixed: unknown): Pick<HttpInput, "sendsNull" | "bodyValue"> {
+  if (value === "null") return { sendsNull: true };
+  // The editor writes `{%x%}` and `{%pageContext.x%}` for the same variable.
+  const plain = (s: string) => s.trim().replaceAll("{%pageContext.", "{%");
+  const same = plain(value) === plain(shown) || value === JSON.stringify(shown) || value === JSON.stringify(fixed);
+  return same ? {} : { bodyValue: value };
 }
 
 /** HTTP call by its 1-based index (the same `#n` every view shows), or null. */
