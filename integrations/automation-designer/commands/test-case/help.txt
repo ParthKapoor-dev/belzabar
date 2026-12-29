@@ -166,6 +166,9 @@ more inputs; the file keeps the row holding a value, `dropped` lists the
 others, and run-suite --wait runs that value with a warning). An update or
 sync rewrites such a case with one row per input.
 
+A soft-deleted method's suite is not run and its cases are not written:
+METHOD_NOT_FOUND (the server would still do both).
+
 run-suite without --wait (live): /testsuite/execute returns at once
 ("you will receive an email"); `ad test-report` is not per chain and stays all
 zeros; the suite's executionStatus stays PASS even when an assertion fails, and

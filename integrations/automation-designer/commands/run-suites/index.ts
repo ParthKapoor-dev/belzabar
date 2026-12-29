@@ -4,6 +4,7 @@ import { CliError, defineArgs, fail, ok, readJsonOrNull, type CommandModule } fr
 import { fetchRawMethod, testMethodMultipart } from "../../lib/api/v1";
 import { buildV1TestPayload, describeTestFailure, v1TestFormData } from "../../lib/payload-builder";
 import { resolveMethodUuid } from "@belzabar/core/platform";
+import { assertNotDeleted } from "../../lib/view-fetch";
 
 interface SuiteResult {
   name: string;
@@ -111,7 +112,9 @@ const command: CommandModule<RunSuitesArgs, RunSuitesData> = {
 
       try {
         // the same `/chain/test` body `ad test` posts (not the whole GET body).
-        const rawMethod = await fetchRawMethod(await resolveMethodUuid(suite.uuid));
+        const uuid = await resolveMethodUuid(suite.uuid);
+        const rawMethod = await fetchRawMethod(uuid);
+        await assertNotDeleted(uuid, rawMethod);
         const payload = await buildV1TestPayload(rawMethod, suite.inputs || {});
         const resultRes = await testMethodMultipart(v1TestFormData(payload));
         if (!resultRes.ok) {

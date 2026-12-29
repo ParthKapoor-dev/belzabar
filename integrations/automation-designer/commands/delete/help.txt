@@ -1,8 +1,12 @@
 Usage: wi-impl ad delete <UUID> --env <env> [flags]
 
 Soft-delete an unpublished DRAFT method (DELETE /chain/v2/{uuid}). The
-platform keeps the record (V1 still returns it); it no longer reads on V2 and
-no longer runs.
+platform keeps the record and frees nothing: V1 still returns the body, and the
+server still RUNS it when its test, suite or execute route is called with the
+uuid. What the delete removes is the automation API, so V2 no longer reads the
+method and other methods cannot call it. Every wi-impl command that would run
+or change it (test, test-case run-suite, run, save, history restore, …) refuses
+a deleted uuid with METHOD_NOT_FOUND.
 
 Only a DRAFT that was never published can be deleted:
   - PUBLISHED method                → AD_DELETE_PUBLISHED

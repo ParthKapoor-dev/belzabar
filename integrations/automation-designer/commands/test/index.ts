@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import { CliError, defineArgs, failWithData, ok, printErr, type CommandContext, type CommandModule } from "@belzabar/core";
 import { InputCollector } from "../../lib/input-collector";
-import { adApi } from "../../lib/api/index";
+import { fetchLiveMethod } from "../../lib/view-fetch";
 import { resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { requireConfirmation } from "../../lib/args/confirm";
@@ -298,7 +298,7 @@ async function resolvePair(given: HydratedMethod, uuid: string): Promise<{ draft
       { code: "AD_NO_PUBLISHED_COUNTERPART", details: { uuid, state: given.state } },
     );
   }
-  const other = await adApi.fetchMethod(given.state === "DRAFT" ? pair.publishedUuid : pair.draftUuid, "v1");
+  const other = await fetchLiveMethod(given.state === "DRAFT" ? pair.publishedUuid : pair.draftUuid);
   return given.state === "DRAFT" ? { draft: given, published: other, pair } : { draft: other, published: given, pair };
 }
 
@@ -383,7 +383,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
   async execute(a, context) {
     const uuid = await resolveMethodUuid(a.uuid);
     // V1 fetch: the test body is the fetched definition (test-before-save).
-    const given = await adApi.fetchMethod(uuid, "v1");
+    const given = await fetchLiveMethod(uuid);
     if (a.casesFile) return runCaseTable(a, given, uuid, context);
 
     let draft = given;

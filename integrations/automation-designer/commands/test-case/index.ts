@@ -3,6 +3,7 @@ import { CliError, type CommandModule, defineSubcommands, failWithData, isObj, o
 import { adApi } from "../../lib/api/index";
 import { AD_YES_FLAG } from "../../lib/args/common";
 import { logIntent, requireConfirmation } from "../../lib/args/confirm";
+import { fetchLiveMethod } from "../../lib/view-fetch";
 import { resolveMethodUuid } from "@belzabar/core/platform";
 import { loadTestSuite, type TestSuiteSummary } from "../../lib/test-suite";
 import { caseToWire, parseCaseInput, type CaseFile } from "../../lib/test-cases/case-file";
@@ -513,7 +514,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
       case "run-suite": {
         if (args.wait) {
           const uuid = args.chainUuid!;
-          const [method, full] = await Promise.all([adApi.fetchMethod(uuid, "v1"), fetchSuite(uuid)]);
+          const [method, full] = await Promise.all([fetchLiveMethod(uuid), fetchSuite(uuid)]);
           if (full.cases.length === 0) {
             await loadTestSuite(uuid); // METHOD_NOT_FOUND for an unknown / deleted uuid
             throw new CliError(`${method.name} has no active test cases to run.`, { code: "AD_TESTCASE_NONE", details: { uuid, testSuiteId: full.testSuiteId } });
@@ -543,6 +544,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
           }
           return ok<TestCaseData>(data);
         }
+        await fetchLiveMethod(args.chainUuid!); // the server would run a deleted method's suite
         await confirm(`run test suite for ${args.chainUuid}`, [["Method UUID", args.chainUuid!]]);
         logIntent("POST", "/rest/api/automation/chain/testsuite/execute", { chainUuid: args.chainUuid });
         const response = await adApi.runTestSuite(args.chainUuid!);

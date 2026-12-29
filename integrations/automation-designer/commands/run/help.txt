@@ -9,7 +9,8 @@ inputState/publishedUuid; pass the published uuid to run what is published.
 data.ranVersion names the copy that ran (PUBLISHED v47). A PUBLISHED uuid
 whose draft has unpublished changes is warned about, and so is every method
 a step calls whose draft has unpublished changes (a call always runs the
-callee's PUBLISHED copy).
+callee's PUBLISHED copy). A soft-deleted method, which the server would still
+run, is refused: METHOD_NOT_FOUND with details.deleted: true.
 
 Arguments:
   <PUBLISHED_ID>      The unique ID of the published method version.

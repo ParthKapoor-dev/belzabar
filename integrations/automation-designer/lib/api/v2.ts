@@ -3,7 +3,7 @@
 // pipeline (lib/save/, the only write route) reads it through
 // fetchRawMethod too. Writes live in lib/save/api.ts; other reads are V1.
 
-import { apiFetch, CliError, currentCacheEnv, ensureApiOk, expectJson } from "@belzabar/core";
+import { apiFetch, CliError, currentCacheEnv, ensureApiOk, expectJson, isObj } from "@belzabar/core";
 import { markMethodGone, unmarkMethodGone } from "../method-finder";
 import { fetchRawChain, normalizeUuid } from "@belzabar/core/platform";
 import type { V2MethodResponse } from "../types/v2-wire";
@@ -52,12 +52,22 @@ async function fetchChainJson<T>(response: Response, path: string, uuid: string)
  */
 async function hasNoAutomationApi(uuid: string): Promise<boolean> {
   try {
-    const fail = (): never => { throw new Error("unreadable"); }; // an error or a non-JSON answer proves nothing
-    const opts = { onError: fail, badJson: fail };
-    const record = await fetchRawChain<Record<string, unknown>>(uuid, opts);
-    const api = record.found ? normalizeUuid(record.body.automationApiUuid) : null;
-    if (!api) return false;
-    const got = await fetchRawChain(api, opts);
+    const record = await fetchRawChain<Record<string, unknown>>(uuid, PROBE);
+    return record.found && (await lacksAutomationApi(record.body));
+  } catch {
+    return false;
+  }
+}
+
+const unreadable = (): never => { throw new Error("unreadable"); }; // an error or a non-JSON answer proves nothing
+const PROBE = { onError: unreadable, badJson: unreadable };
+
+/** {@link hasNoAutomationApi} for a V1 record already read: one GET, of the automation API it names. */
+export async function lacksAutomationApi(v1Record: unknown): Promise<boolean> {
+  const api = isObj(v1Record) ? normalizeUuid(v1Record.automationApiUuid) : null;
+  if (!api) return false;
+  try {
+    const got = await fetchRawChain(api, PROBE);
     return !got.found && got.reason === "empty";
   } catch {
     return false;

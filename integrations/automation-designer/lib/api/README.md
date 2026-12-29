@@ -27,7 +27,7 @@ wire modules directly when they need a raw body or a V1-only route.
   why the read commands confirm a V1 read on V2 ([`../view-fetch.ts`](../view-fetch.ts)).
 - **Deleted, by evidence.** A V2 400 with a bare `NullPointerException` is a deletion only when the V1
   record's `automationApiUuid` answers 200 + empty body (`hasNoAutomationApi`, two extra GETs, only
-  then); anything uncertain stays an ordinary read error, so a live method is never called deleted.
+  then; `lacksAutomationApi` is the check alone, for a V1 record already read); anything uncertain stays an ordinary read error, so a live method is never called deleted.
 - **API uuids.** The chain routes also answer a method's automation-API uuid, with the API's own
   record (V1) or a body without an identity (V2). Both raw reads refuse it as `AD_API_UUID`, with
   `details.methodUuid`; `ad show` follows it (`followApiUuid` in [`../view-fetch.ts`](../view-fetch.ts)).

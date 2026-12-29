@@ -4,7 +4,7 @@
 import { CliError, currentCacheEnv, isObj } from "@belzabar/core";
 import { adApi } from "./api/index";
 import * as v2 from "./api/v2";
-import { isMethodGone } from "./method-finder";
+import { isMethodGone, markMethodGone } from "./method-finder";
 import type { HydratedMethod } from "./types/common";
 import type { V2Step } from "./types/v2-wire";
 import { applyLegacyLoops, legacyLoopShowWarning } from "./v1-only";
@@ -71,6 +71,25 @@ export async function fetchMethodChecked(uuid: string, version: "v1" | "v2"): Pr
   ]);
   if (probe instanceof CliError && probe.code === "METHOD_NOT_FOUND") throw deletedError(uuid);
   return method;
+}
+
+/**
+ * A V1 read for a command that runs or changes the method. The server still
+ * runs a soft-deleted method and its V1 body is the same as before the delete,
+ * so the automation API the body names is looked up (one GET): gone means
+ * deleted → METHOD_NOT_FOUND {deleted: true}. Any doubt is a live method.
+ */
+export async function fetchLiveMethod(uuid: string): Promise<HydratedMethod> {
+  const method = await adApi.fetchMethod(uuid, "v1");
+  await assertNotDeleted(uuid, method.raw);
+  return method;
+}
+
+/** The deleted check of {@link fetchLiveMethod}, for a raw V1 body already read. */
+export async function assertNotDeleted(uuid: string, v1Record: unknown): Promise<void> {
+  if (!(await v2.lacksAutomationApi(v1Record))) return;
+  await markMethodGone(currentCacheEnv(), uuid);
+  throw deletedError(uuid);
 }
 
 /** A cached read of a uuid this env already saw deleted (a gone mark) is refused the same way. */

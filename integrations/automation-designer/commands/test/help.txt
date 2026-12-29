@@ -12,6 +12,8 @@ another method always runs that method's PUBLISHED copy: a warning names
 every callee whose draft has unpublished changes. A step marked async is
 started and really runs (with its side effects) but is not awaited: it is
 warned about, listed in the confirmation, and shown 'dispatched (async)'.
+A soft-deleted method, which the server would still run, is refused:
+METHOD_NOT_FOUND with details.deleted: true.
 
 ad test posts to the platform's test route, not the execute route the app
 (and `ad run`) uses, and the two hand some inputs over differently (live):

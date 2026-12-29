@@ -11,6 +11,7 @@
 // and refuse to proceed on a non-ok result.
 
 import { adApi } from "./api/index";
+import { fetchLiveMethod } from "./view-fetch";
 import type { ApiVersion, HydratedMethod, MethodState } from "./types/common";
 
 /**
@@ -60,7 +61,8 @@ export interface ResolveDraftTargetDeps {
 
 function defaultDeps(version: ApiVersion): ResolveDraftTargetDeps {
   return {
-    fetchMethod: (uuid: string) => adApi.fetchMethod(uuid, version),
+    // V1 still serves a deleted method as if it were live; V2 answers it METHOD_NOT_FOUND itself.
+    fetchMethod: (uuid: string) => (version === "v1" ? fetchLiveMethod(uuid) : adApi.fetchMethod(uuid, version)),
   };
 }
 

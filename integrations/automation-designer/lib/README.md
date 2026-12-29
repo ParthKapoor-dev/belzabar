@@ -31,7 +31,7 @@ Everything the `wi-impl ad` commands share. Other workspaces import it as
 | `grep.ts` | `ad grep`: the searchable texts of a method (`stepTextsOf` / `methodTextsOf`: SQL and code decoded, SpEL, call targets, descriptions; test cases read fresh), line matching; reads bodies through `callers.ts`' `readBodyCached` (per-version cache `cache/grep-texts`). |
 | `v1-only.ts` | What only the V1 body holds and the V2 route neither shows nor keeps: the older editor's loops (`legacyLoops`, `carryLegacyLoops` for the save, `applyLegacyLoops` for the V2 views) and mappings of removed callee inputs (`mappingCandidates`, `droppedMappings`). V1 and V2 steps are matched by position. |
 | `fan-out.ts` | Opt-in multi-env / multi-uuid reads (`ad state`, `ad show --compact`, `ad sql run`): `parseEnvsFlag` (`--envs`, short names after the default env's prefix), `assertEnvsAlone`, `fanOut` (each env × uuid call in its own core `Config.runInEnv` scope, `FAN_OUT_CONCURRENCY` at a time → `{envs \| env, uuids, calls, okCount, failedCount, byEnv \| byUuid}`; ok:false `FAN_OUT_FAILED` only when every call failed), `presentFanOut` (human view through the single command's presenter). |
-| `view-fetch.ts` | `fetchViewMethod` (fresh V2 read, V1 fallback) for `show --compact` / `--story` and `outputs`; `fetchMethodChecked` (V1 read confirmed on V2, so soft-deleted methods are `METHOD_NOT_FOUND`). |
+| `view-fetch.ts` | `fetchViewMethod` (fresh V2 read, V1 fallback) for `show --compact` / `--story` and `outputs`; `fetchMethodChecked` (V1 read confirmed on V2, so soft-deleted methods are `METHOD_NOT_FOUND`); `fetchLiveMethod` / `assertNotDeleted` (the same refusal for a run or a write on a V1 read: one GET of the method's automation API). |
 | `method-view.ts` | `compactMethod` / `renderCompact` (`show --compact`: `{view:"compact", name, category, state, version, uuid, summary?, methodDescription?, in, out, vars, defaults?, steps[], callees?, blocks?}`, one line per step) and `storyMarkdown` (`show --story`: `{view:"story", name, uuid, markdown}`). Cuts end `…(+N, use --full)`; conditions are never cut. A `CategoryResolver` (from `method-finder.ts` `cachedCategoryResolver`) gives callees their canonical category. |
 | `compact.ts` | Output trimming for `--llm` payloads: `pruneEmpty`, `oneLine`, `abbreviate`, `htmlToText`; `escapeRichText` for description writes. |
 | `api-shape.ts` | `child-info --shape`: the part of a callee contract needed to wire a step, plus its auth accounts. |
@@ -60,6 +60,9 @@ Everything the `wi-impl ad` commands share. Other workspaces import it as
   (`switchedFromPublished: true`). It refuses with `PUBLISHED_NO_DRAFT` (create the draft in the
   UI), `STATE_UNKNOWN` (fails closed) or `REFERENCE_NOT_DRAFT`. A save body whose uuid resolves
   to PUBLISHED would silently overwrite production.
+- **Deleted methods.** The server still runs a soft-deleted method and still takes writes on it, and
+  its V1 body does not show the delete. Whatever runs or changes a method from a V1 read uses
+  `fetchLiveMethod` (the guard does too); V2 reads refuse it by themselves.
 - **Method refs.** Any uuid argument goes through `@belzabar/core/platform`: `resolveMethodRef`
   when only its shape matters (argument parsing: else `INVALID_UUID`), and `resolveMethodUuid`
   in `execute`, on the env being read, before the uuid is used. Some built-in methods' own uuid

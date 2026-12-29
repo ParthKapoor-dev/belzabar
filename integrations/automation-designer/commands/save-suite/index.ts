@@ -1,7 +1,7 @@
 import { join } from "path";
 import { CliError, defineArgs, ok, type CommandModule } from "@belzabar/core";
 import { InputCollector } from "../../lib/input-collector";
-import { adApi } from "../../lib/api/index";
+import { fetchLiveMethod } from "../../lib/view-fetch";
 import { resolveMethodUuid } from "@belzabar/core/platform";
 
 interface SaveSuiteArgs {
@@ -39,7 +39,7 @@ const command: CommandModule<SaveSuiteArgs, SaveSuiteData> = {
         code: "INVALID_SUITE_NAME",
       });
     }
-    const method = await adApi.fetchMethod(uuid, "v1");
+    const method = await fetchLiveMethod(uuid);
     const values = await InputCollector.collect(method.inputs, inputsFile);
 
     const suite = {

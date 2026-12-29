@@ -4,7 +4,7 @@ import { requireConfirmation } from "../../lib/args/confirm";
 import { repeatStats, type RepeatFailure, type RepeatStats } from "../../lib/repeat";
 import { executionError } from "../../lib/exec-error";
 import { readStream } from "../../lib/stream-parser";
-import { adApi } from "../../lib/api/index";
+import { fetchLiveMethod } from "../../lib/view-fetch";
 import { AD_LONG_OP_TIMEOUT_MS } from "../../lib/api/v1";
 import { resolveMethodUuid } from "@belzabar/core/platform";
 import { calleeDrafts, ranVersionOf, runWarnings, unpublishedDraftOf, type RanVersion } from "../../lib/run-context";
@@ -168,7 +168,7 @@ const command: CommandModule<RunMethodArgs, RunMethodData> = {
     let ranVersion: RanVersion | null = null;
     let method: HydratedMethod | null = null;
     try {
-      const m = await adApi.fetchMethod(publishedId, "v1");
+      const m = await fetchLiveMethod(publishedId);
       method = m;
       inputState = m.state;
       ranVersion = ranVersionOf(m);
