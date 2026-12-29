@@ -137,3 +137,15 @@ describe("verifyStructural (create): a sent \"null\" account reads back as the a
     ]);
   });
 });
+
+test("INTERNAL_SERVICE: the server adds the method's own category to an empty list; anything else is a real change", () => {
+  const own = "a".repeat(32);
+  const perms = (methodScope: string, allowedCategories: unknown) => ({ metadata: { service: { uuid: `${own}    ` } }, permissions: { methodScope, allowedCategories } });
+  const P = "permissions.allowedCategories[0]";
+  const change = (scope: string, was: unknown, now: unknown) => normalisedChange(perms("UNRESTRICTED", was), perms(scope, now), P);
+  expect(change("INTERNAL_SERVICE", [], [own])).toEqual({ path: "permissions.allowedCategories", kind: "scope-services", from: [], to: [own] });
+  expect(change("INTERNAL_SERVICE", [], ["b".repeat(32)])).toBeNull();
+  expect(change("INTERNAL_SERVICE", ["b".repeat(32)], [own])).toBeNull();
+  expect(change("INTERNAL_SERVICE", [], [own, "b".repeat(32)])).toBeNull();
+  expect(change("INTERNAL_ALL_SERVICE", [], [own])).toBeNull();
+});

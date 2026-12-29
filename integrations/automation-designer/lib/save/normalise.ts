@@ -10,7 +10,9 @@
 //     "testing_db" / "215");
 //   - condition form: an entry or conditional-exit condition goes from the
 //     basic form (`expandedExpressions` rows) to the advanced form with the
-//     same `expression`.
+//     same `expression`;
+//   - scope-services: a method set to INTERNAL_SERVICE (its own category only)
+//     whose stored category list was empty reads back with that own category in it.
 // Anything else is a real difference and still fails the verify.
 
 import { isObj } from "@belzabar/core";
@@ -19,7 +21,7 @@ import { getAtPath, jsonEqual } from "../serialize/diff";
 
 export interface Normalised {
   path: string;
-  kind: "encoding" | "account" | "condition-form";
+  kind: "encoding" | "account" | "condition-form" | "scope-services";
   from: unknown;
   to: unknown;
 }
@@ -51,6 +53,19 @@ export function normalisedChange(before: unknown, after: unknown, path: string):
     const id = isObj(step) && isObj(step.accountConfiguration) ? step.accountConfiguration.id : undefined;
     if (id !== undefined && id !== null && String(to) === String(id) && (isUnset(from) || String(from) === String(id))) {
       return { path, kind: "account", from, to };
+    }
+  }
+  if (path === "permissions.allowedCategories" || path === "permissions.allowedCategories[0]") {
+    const root = "permissions.allowedCategories";
+    const [was, now] = [getAtPath(before, root), getAtPath(after, root)];
+    const own = getAtPath(after, "metadata.service.uuid");
+    const same = (a: unknown, b: unknown) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
+    if (
+      getAtPath(after, "permissions.methodScope") === "INTERNAL_SERVICE" &&
+      (was === undefined || was === null || (Array.isArray(was) && was.length === 0)) &&
+      Array.isArray(now) && now.length === 1 && same(now[0], own)
+    ) {
+      return { path: root, kind: "scope-services", from: was ?? null, to: now };
     }
   }
   const m = CONDITION.exec(path);

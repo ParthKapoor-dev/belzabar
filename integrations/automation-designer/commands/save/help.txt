@@ -276,7 +276,8 @@ Pipeline and error codes:
      same decoded text (encoding), a db step's account label gaining its name
      or databaseRead.account becoming the step's account id (account), a
      condition moving between the basic and advanced form with the same
-     expression (condition-form). Those are listed in
+     expression (condition-form), and scope INTERNAL_SERVICE gaining the
+     method's own category in its stored list (scope-services). Those are listed in
      data.normalised[{path, kind, from, to}] with a warning, and the save is
      ok with the new version
   8. compiled cache evicted on both routes, local cache dropped

@@ -55,8 +55,9 @@ the verification.
    `metadata.version`, `metadata.internal`, `changelogs`, `testSuite`. Server normalisation
    (`normalise.ts`) is not a change either. That covers an input's `encodedBase64` flag, a
    value that only moved between base64 and plain, a db step's account label gaining its name,
-   `databaseRead.account` becoming the step's account id, and a condition moving between the
-   basic and advanced form with the same expression. It is listed in `data.normalised` with a
+   `databaseRead.account` becoming the step's account id, a condition moving between the
+   basic and advanced form with the same expression, and `INTERNAL_SERVICE` gaining the method's own
+   category in an empty `permissions.allowedCategories`. It is listed in `data.normalised` with a
    warning, and the save returns `ok` with the new version. `ad create`'s verify does the same.
 8. The compiled cache (both routes) and the local method cache are evicted, even when the
    POST or the verify failed.
