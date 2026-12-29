@@ -7,7 +7,7 @@ import {
   adApi,
   type MethodVersionSummary,
 } from "../../lib/api/index";
-import { diffPaths, methodDiffView, parseVersionBody, stepBodyText, stepLogicView } from "../../lib/fingerprint";
+import { diffPaths, logicOfDiffView, methodDiffView, parseVersionBody, stepBodyText, stepLogicView } from "../../lib/fingerprint";
 import { lineDiff } from "../../lib/text-diff";
 import { getVersionOf } from "../../lib/history";
 import { fetchViewMethod } from "../../lib/view-fetch";
@@ -58,6 +58,10 @@ interface DiffData {
   cleaned: boolean;
   /** Whether the two sides differ in the semantic view (decoded code/SQL/SpEL, contract, descriptions). */
   changed: boolean;
+  /** Whether they differ in more than descriptions and the deprecation flag (what `ad state` compares). */
+  logicChanged: boolean;
+  /** changed without logicChanged: says so. */
+  note?: string;
   /** JSON paths (in the semantic view) that differ, capped at 200. */
   differences: string[];
   /** Step mode: the two steps compared and their body text diff. */
@@ -195,6 +199,7 @@ const command: CommandModule<DiffArgs, DiffData> = {
     if (data.changed) {
       ui.warn(`${data.differences.length} difference(s) in the logic view:`);
       for (const p of data.differences.slice(0, 30)) ui.text(`  ${p}`);
+      if (data.note) ui.info(data.note);
     } else {
       ui.success("No logic differences (code, SQL, SpEL, steps and contract are identical).");
     }
@@ -348,6 +353,8 @@ export async function fetchOnEnv(uuid: string, env: string, warn: (m: string) =>
   }
 }
 
+const NOT_LOGIC = "Only descriptions, the summary or the deprecation flag differ: the logic is the same (`ad state` counts this as in sync).";
+
 /** Write both sides (semantic view, or the full parsed method with --raw) and compare the semantic views. */
 async function writeSides(
   left: HydratedMethod,
@@ -355,7 +362,7 @@ async function writeSides(
   leftPath: string,
   rightPath: string,
   clean: boolean,
-): Promise<{ changed: boolean; differences: string[] }> {
+): Promise<Pick<DiffData, "changed" | "logicChanged" | "note" | "differences">> {
   const lv = methodDiffView(left);
   const rv = methodDiffView(right);
   await Promise.all([
@@ -363,7 +370,9 @@ async function writeSides(
     writeFile(rightPath, JSON.stringify(clean ? rv : right, null, 2)),
   ]);
   const differences = diffPaths(lv, rv);
-  return { changed: differences.length > 0, differences };
+  const changed = differences.length > 0;
+  const logicChanged = changed && diffPaths(logicOfDiffView(lv), logicOfDiffView(rv), 1).length > 0;
+  return { changed, logicChanged, ...(changed && !logicChanged ? { note: NOT_LOGIC } : {}), differences };
 }
 
 // ─── step mode ─────────────────────────────────────────────────────────────
@@ -445,6 +454,7 @@ async function executeStepDiff(
     editor,
     cleaned: args.clean,
     changed: differences.length > 0,
+    logicChanged: differences.length > 0, // the step view has no description
     differences,
     step: {
       left: side(a, sa, args.step.left),

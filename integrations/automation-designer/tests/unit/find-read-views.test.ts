@@ -91,6 +91,18 @@ describe("D9: --exact name → draft and published uuid", () => {
     expect(d.results[1]).toEqual({ name: "nope.missing", found: false, methods: [] });
     expect(JSON.stringify(r.envelope?.meta)).toContain("No method named exactly nope.missing");
   });
+  test("a method found only by its alias says so; one side named so is a name match", () => {
+    expect(exactRows([method({ uuid: "x", methodName: "data.fetch", aliasName: "Fetch" })], "Fetch")).toEqual([
+      expect.objectContaining({ name: "data.fetch", matchedOn: "alias", draftUuid: "x" }),
+    ]);
+    const renamed = [
+      method({ uuid: "p1", referenceId: "d1", state: "PUBLISHED", methodName: "old", aliasName: "m" }),
+      method({ uuid: "d1", referenceId: "p1", methodName: "m", aliasName: "m" }),
+    ];
+    const [row] = exactRows(renamed, "m");
+    expect(row).toMatchObject({ name: "m", draftUuid: "d1", publishedUuid: "p1" });
+    expect(row).not.toHaveProperty("matchedOn");
+  });
   test("pairs a draft and its published row; exact, not fuzzy", () => {
     const rows = exactRows(
       [

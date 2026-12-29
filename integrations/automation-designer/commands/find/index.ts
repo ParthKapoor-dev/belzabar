@@ -84,6 +84,8 @@ interface FindPickData {
 /** `--exact`: one row per method (draft + published pair) whose name or alias is exactly the asked name. */
 interface ExactRow {
   name: string;
+  /** The asked name is only this method's alias (its name is `name`). */
+  matchedOn?: "alias";
   category: string;
   draftUuid?: string;
   publishedUuid?: string;
@@ -253,8 +255,10 @@ export function exactRows(methods: MethodFinderMethod[], name: string, ctx?: Row
     const draft = m.state !== "PUBLISHED" ? m : other && other.state !== "PUBLISHED" ? other : undefined;
     // Callers reference the published API; a draft's own api uuid does not resolve for them.
     const apiUuid = pub?.automationApiUuid;
+    const named = [m, other].find((x) => x?.methodName === name);
     const row: ExactRow = {
-      name: m.methodName,
+      name: (named ?? m).methodName,
+      matchedOn: named ? undefined : "alias",
       category: m.categoryName,
       draftUuid: draft?.uuid ?? (pub?.referenceId || undefined),
       publishedUuid: pub?.uuid ?? (draft?.referenceId || undefined),
@@ -541,7 +545,7 @@ const command: CommandModule<FindArgs, FindData> = {
       const rows = data.results.flatMap((r) =>
         r.methods.length
           ? r.methods.map((m) => [
-              r.name,
+              m.matchedOn ? `${r.name} (alias of ${m.name})` : r.name,
               m.category,
               m.draftUuid ?? "",
               m.publishedUuid ?? "",

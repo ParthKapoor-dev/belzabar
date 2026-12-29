@@ -56,6 +56,34 @@ describe("ad diff history mode", () => {
   });
 });
 
+describe("ad diff logicChanged", () => {
+  const diffOf = async (right: Record<string, unknown>) => {
+    using _cfg = withTempEnvConfig({ envs: { "t-dev": { url: "https://t.test" } } });
+    spies.push(
+      spyOn(adApi, "fetchMethod").mockResolvedValue({ uuid: UUID, state: "DRAFT", name: "m", category: { name: "C" } } as any),
+      spyOn(adApi, "historyGet").mockImplementation(async (o: { version: number }) => ({ ...versionBody(o.version), jsonDefinition: { ...BODY, ...(o.version === 1 ? {} : right) } }) as any),
+    );
+    return (await runCommand(diffCommand, [UUID, "--from", "1", "--to", "2", "--no-editor"], { env: "t-dev" })).envelope!.data as any;
+  };
+  const BODY = JSON.parse(readFileSync(`${import.meta.dir}/../fixtures/real-v2/41bb1b438875bd8b994196db1f12b7c2.v2.json`, "utf8"));
+  const [step, ...rest] = BODY.steps;
+
+  test("only descriptions differ → changed, not logicChanged, and a note", async () => {
+    const d = await diffOf({ summary: "other", steps: [{ ...step, description: "two" }, ...rest] });
+    expect(d).toMatchObject({ changed: true, logicChanged: false, note: expect.stringContaining("the logic is the same") });
+    expect(d.differences).toEqual(expect.arrayContaining(["$.summary", "$.steps[0].desc"]));
+  });
+
+  test("a logic change (alone or with a description) → logicChanged, no note; equal → neither", async () => {
+    const d = await diffOf({ summary: "other", steps: [step] });
+    expect(d).toMatchObject({ changed: true, logicChanged: true });
+    expect(d).not.toHaveProperty("note");
+    const same = await diffOf({});
+    expect(same).toMatchObject({ changed: false, logicChanged: false, differences: [] });
+    expect(same).not.toHaveProperty("note");
+  });
+});
+
 // --llm never opens an editor by default; a missing binary is a warning.
 describe("ad diff editor", () => {
   function stubHistory() {

@@ -31,7 +31,9 @@ Flags:
                       {name, found, methods[{name, category, draftUuid,
                       publishedUuid, apiUuid | apiUuidNote, draftVersion,
                       publishedVersion, draftDeprecated, publishedDeprecated,
-                      scope, versionAgeMinutes}]}. Not fuzzy.
+                      scope, versionAgeMinutes}]}. Not fuzzy. A row found
+                      only by its alias has matchedOn: "alias" (its name is
+                      another one).
   --category <ref>    Only categories whose name starts with <ref>, or whose
                       chain-category id / uuid is <ref> (e.g. Helpers, 42).
                       Without a query: lists ALL that category's methods

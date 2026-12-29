@@ -408,6 +408,12 @@ export function methodDiffView(m: HydratedMethod): Record<string, unknown> {
   };
 }
 
+/** A `methodDiffView` without what is not logic (as in `fingerprintMethod`): descriptions, summary, the deprecation flag. */
+export function logicOfDiffView(view: Record<string, unknown>): Record<string, unknown> {
+  const { summary: _s, description: _d, deprecated: _dep, steps, ...logic } = view;
+  return { ...logic, steps: (steps as Record<string, unknown>[]).map(({ desc: _desc, ...step }) => step) };
+}
+
 /** JSON paths where two values differ (deep, arrays by index). Capped at `limit`. */
 export function diffPaths(a: unknown, b: unknown, limit = 200, path = "$", out: string[] = []): string[] {
   if (out.length >= limit) return out;

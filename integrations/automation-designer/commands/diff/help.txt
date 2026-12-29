@@ -40,7 +40,9 @@ Defaults to Zed (run in its two-file diff mode). Three modes:
   equal. Use cross-env mode to check a migration instead of diffing two
   `ad show` outputs yourself. The
   result reports changed + differences (JSON paths); the two views are written
-  to temp files for the editor.
+  to temp files for the editor. logicChanged: false with changed: true means
+  only descriptions, the summary or the deprecation flag differ (data.note says
+  so): `wi-impl ad state` calls such a pair in sync.
 
 Arguments:
   <uuid>                  Method UUID. Optional — omit to pick via fzf
