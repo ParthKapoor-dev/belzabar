@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { errorCode as code, fakeFetch, runCommand, withTempEnvConfig, type FakeFetch, type TempEnvConfig } from "@belzabar/core/testing";
 import sqlCommand from "../../commands/sql";
 import { resetExecutableCategoryCache } from "../../lib/sql/api";
-import { checkReadOnlySql, findParameterMarker } from "../../lib/sql/read-only";
+import { checkReadOnlySql, findParameterMarkers } from "../../lib/sql/read-only";
 import { buildDescribeQuery, buildSimilarTablesQuery, buildTablesQuery, parseTableName, readColumns } from "../../lib/sql/schema";
 
 const parse = (argv: string[]) => sqlCommand.parseArgs!(argv, {} as any) as any;
@@ -20,7 +20,7 @@ describe("queries", () => {
       buildSimilarTablesQuery("prog_types"),
     ]) {
       expect(checkReadOnlySql(q).reason).toBeUndefined();
-      expect(findParameterMarker(q)).toBeUndefined();
+      expect(findParameterMarkers(q)).toEqual([]);
     }
   });
 

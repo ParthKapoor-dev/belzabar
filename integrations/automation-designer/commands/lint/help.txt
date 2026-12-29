@@ -27,11 +27,12 @@ Global Flags:
 
 Rules:
   Validator (L1-L3, errors block saves): see `wi-impl ad validate`; includes SQL
-  Q1 (bare ? jsonb operator; write ??), Q5 (autoformat damage), AD-SQL-004 (#{} spliced
+  Q1 (bare ? jsonb operator: write ??; a ? inside $$…$$), Q5 (autoformat damage), AD-SQL-004 (#{} spliced
   into SQL; #{QUOTE.SQL:x} is the escaped form and is not flagged), SP1 (nested
   ternary), AD-SPEL-007 (a } inside a string in #{…}: the platform ends the
   block there; write T(Character).toString(125)), LP7 (a loop list, count or
-  range bound that is an expression: only a number or a plain #{name} works),
+  range bound that is an expression, an undeclared name or no number: only a
+  number or a plain #{name} works),
   CI1, AS1, ...
   Lint (advisory warnings, lib/validate/lint.ts):
     Q2           SELECT-list subquery runs once per row (not flagged without

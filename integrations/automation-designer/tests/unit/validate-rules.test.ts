@@ -79,6 +79,10 @@ const L2: Row[] = [
   { rule: "AD-SQL-004", severity: "warn", why: "#{…} spliced into SQL", bad: golden, good: () => sql("select 1 as one, :nm as nm") },
   { rule: "Q1", severity: "error", why: "bare jsonb ? operator", bad: () => sql("select * from t where tags ? 'x'"), good: () => sql("select * from t where tags @> '[\"x\"]'::jsonb and note = 'why?' -- really?") },
   { rule: "Q1", severity: "error", why: "unpaired ? beside an escaped one", bad: () => sql("select * from t where tags ?? 'x' and tags ?| :k"), good: () => sql("select * from t where tags ?? 'x' and tags ??| :k and tags ??& :k") },
+  { rule: "Q1", severity: "error", why: "? in a dollar-quoted string", bad: () => sql("select $$d?$$ as q"), good: () => sql("select 'd?' as q, $$d$$ as r, $$?|$$ as s") },
+  { rule: "Q1", severity: "error", why: "? after an E'\\'' string", bad: () => sql("select E'a\\'b' as q, 'x?' as r"), good: () => sql("select E'a\\'b' as q, 'x' as r") },
+  { rule: "Q1", severity: "error", why: "? in a nested comment", bad: () => sql("select 1 /* a /* b */ c? */ , 2"), good: () => sql("select 1 /* a /* b? */ c */ , 2") },
+  { rule: "Q1", severity: "error", why: "&name nothing supplies", bad: () => sql("select tags ??&array['x'] from t"), good: () => sql("select tags ??& array['x'], flags & mask, a &#{name} from t") },
   { rule: "Q5", severity: "error", why: "curly quotes as SQL quotes", bad: () => sql("select * from t where code=’A’"), good: () => sql("select 'it’s' as t") },
   { rule: "Q5", severity: "error", why: "-» for ->>", bad: () => sql("select data-»'a' from t"), good: () => sql("select data->>'a' from t") },
   { rule: "Q5", severity: "warn", why: "en dash comment", bad: () => sql("select 1 –– note"), good: () => sql("select 1 -- note – fine") },
@@ -111,7 +115,7 @@ const L2: Row[] = [
 
 const L3: Row[] = [
   { rule: "LP4", severity: "error", why: "counter variable undeclared", bad: () => loop({ type: "LOOP_EXECUTION_ON_NUMBER", value: "3", counter: "#{idx}" }, false), good: () => loop({ type: "LOOP_EXECUTION_ON_NUMBER", value: "3", counter: "#{idx}" }) },
-  { rule: "LP6", severity: "warn", why: "loop value reads nothing defined", bad: () => loop({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{nothing}" }), good: () => loop({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{items}" }) },
+  { rule: "LP6", severity: "warn", why: "loop list only the step itself writes", bad: () => loop({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{greetingOut}" }), good: () => loop({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{items}" }) },
   { rule: "CR1", severity: "error", why: "entry condition undeclared (v2_entry_cond_undeclared: skipped, run green)", bad: () => caseBody("v2_entry_cond_undeclared"), good: () => entry("#{name} eq 'x' and #{serviceSuccess3_5} eq true") },
   { rule: "CR1", severity: "error", why: "conditional exit reads an unknown name", bad: () => mutate((m) => { m.steps[0].properties.exitCondition.conditionalExit.expression = "#{ghost} eq 1"; }), good: () => mutate((m) => { m.steps[0].properties.exitCondition.conditionalExit.expression = "#{greetingOut} eq 'x'"; }) },
   { rule: "AD-REF-001", severity: "error", why: "dangling #{nmae} (v2_spel_dangling_ref)", bad: () => caseBody("v2_spel_dangling_ref"), good: () => echo("#{LoggedInUser.id} #{util.now()} #{name.?[x > 1]} #{T(java.lang.Math).max(1, 2)}") },

@@ -97,8 +97,10 @@ Arguments:
                             #{rows.element.col}. over, times, from and to take a
                             number or exactly one plain #{name}, never an
                             expression: "#{rows.size()}" or "#{obj.items}"
-                            skips the step silently (from / to: counts as 0);
-                            LP7 refuses it. Bind the count or list to an output
+                            skips the step silently (from / to: counts as 0),
+                            as does an undeclared name or a literal list
+                            "[1,2]"; times "n" fails every run. LP7 refuses
+                            them. Bind the count or list to an output
                             first (rowsImpacted, or an echo of
                             "#{rows.size()}"). while runs UNTIL its expression
                             is true, at least once. More: `wi-impl ad create

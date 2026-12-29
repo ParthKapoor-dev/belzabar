@@ -78,7 +78,11 @@ Bind parameters (run, explain, update, insert):
   run/explain/update/insert as bind parameters and fails, so they are refused
   before sending (SQL_PARAMETER_MARKER). Write the jsonb operators doubled
   ('??', '??|', '??&'; or jsonb_exists(col, 'key') / col->'key' IS NOT NULL) and
-  a slice with a space after the colon: arr[1: 6]. '::' casts are fine.
+  a slice with a space after the colon: arr[1: 6]. '::' casts are fine. '&name'
+  is a parameter too: write '& name', '??& array[…]'. The server does not skip a
+  $$…$$ string, the text after the \' of an E'…' string, or a nested comment: put
+  such text in a plain '…' string ('' for a quote). SQL steps follow the same
+  rules (validator rule Q1).
 
 Flags (dbs):
   --raw               Include raw API response.

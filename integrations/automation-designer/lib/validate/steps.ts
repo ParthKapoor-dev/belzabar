@@ -6,6 +6,7 @@ import { decodeBase64Strict } from "../base64";
 import { jsonPath, stepKind, stepRef, walkInputs, DATA_TYPES } from "./schema";
 import { hasSpel, replaceSpelBlocks, scanSpel, stripStrings, type SpelIssue } from "./spel";
 import { arr, str, type Report, type StepRef } from "./types";
+import { findParameterMarkers, markerFix } from "../sql/read-only";
 import { isObj, own, str as nonBlank } from "@belzabar/core";
 
 const SQL_INPUT_KEYS = new Set(["queryString", "SQLQuery"]);
@@ -271,8 +272,10 @@ function checkLoop(c: StepCtx): void {
   checkLoopSource(c, type, rse, at);
 }
 
-/** What a loop's list, count or range bound may be: a number, or exactly one plain name. */
-const LOOP_NAME_RE = /^#\{\w+\}$/;
+/** What a loop's list, count or range bound may be: exactly one plain name… */
+export const LOOP_NAME_RE = /^#\{(\w+)\}$/;
+/** …or, for a count or a bound, a number as the server parses it (live: " 2 ", "+2", "2.0" and "1e1" run; "n", "0x2" fail). */
+const LOOP_NUMBER_RE = /^\s*(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|NaN)\s*$/;
 
 /**
  * LP7: the platform does not evaluate a loop's list, count or range bounds as
@@ -280,6 +283,8 @@ const LOOP_NAME_RE = /^#\{\w+\}$/;
  * execute routes alike: `#{rows.size()}`, `#{n - 1}`, `#{obj.items}` and even
  * `#{ rows }` find nothing, so an each / times loop is skipped with the run
  * green, and a range bound counts as 0. Only a while loop's value is an expression.
+ * A count or bound that is neither a name nor a number fails the whole run (400).
+ * Whether a name exists, and a list given without `#{…}`, is graph.ts's part.
  */
 function checkLoopSource(c: StepCtx, type: string, rse: Record<string, unknown>, at: (k: string) => string): void {
   const bad = (k: string, message: string, fix: string, severity?: "warn") =>
@@ -288,6 +293,17 @@ function checkLoopSource(c: StepCtx, type: string, rse: Record<string, unknown>,
     const v = rse[k];
     return typeof v === "string" && hasSpel(v) && !LOOP_NAME_RE.test(v) && scanSpel(v).issues.length === 0 ? v : undefined;
   };
+  const notNumber = (k: string, label: string, severity?: "warn") => {
+    const v = rse[k];
+    if (typeof v !== "string" || !v.trim() || v.includes("#{") || LOOP_NUMBER_RE.test(v)) return;
+    const message = `${label} ${JSON.stringify(v)} is neither a number nor a plain #{name}`;
+    c.report({
+      rule: "LP7", ...(severity ? { severity } : {}), path: at(k), step: c.ref,
+      message: severity ? `${message}.` : `${message}: every run of the method that reaches the step fails (400).`,
+      fix: /^\s*\w+\s*$/.test(v) ? `Write the name as #{${v.trim()}}, or give a number.` : "Give a number, or the plain name of an input, variable or step output, #{count}.",
+      evidence: 'live: Cannot deserialize value of type `java.lang.Number` from String "n": not a valid number',
+    });
+  };
   const countFix = "Put the number in a step output or variable first (an echo step with Input \"#{rows.size()}\", or a SQL step's rowsImpacted) and use its plain name, #{count}.";
   if (type === "LOOP_EXECUTION_ON_INPUT_OUTPUT") {
     const v = text("value");
@@ -295,13 +311,16 @@ function checkLoopSource(c: StepCtx, type: string, rse: Record<string, unknown>,
   } else if (type === "LOOP_EXECUTION_ON_NUMBER") {
     const v = text("value");
     if (v) bad("value", `Loop count ${JSON.stringify(v)} is not evaluated: the platform only looks up a plain #{name}, so the step is silently skipped.`, countFix);
+    notNumber("value", "Loop count");
   } else if (type === "LOOP_EXECUTION_ON_RANGE") {
     for (const [k, label] of [["rangeStartInclusive", "from"], ["rangeEndExclusive", "to"]] as const) {
       const v = text(k);
       if (v) bad(k, `Range loop "${label}" ${JSON.stringify(v)} is not evaluated: the platform only looks up a plain #{name}, and counts it as 0.`, countFix);
+      notNumber(k, `Range loop "${label}"`);
     }
     const by = text("incrementalCount");
     if (by) bad("incrementalCount", `Range loop "by" ${JSON.stringify(by)} is not a plain #{name}; the platform does not evaluate expressions in a range loop.`, countFix, "warn");
+    notNumber("incrementalCount", 'Range loop "by"', "warn"); // not tried live
   }
 }
 
@@ -473,6 +492,31 @@ const OP_VERBS: Record<string, Set<string>> = {
   delete: new Set(["delete", "with"]),
 };
 
+/**
+ * Q1: the scan `ad sql run` uses (lib/sql/read-only.ts), so a step and the runner agree on
+ * what the server takes for a bind parameter. A `:name` outside a literal is a step's normal
+ * parameter, and so is an `&name` that body.queryParams supplies; what a `#{…}` puts in is not
+ * known here.
+ */
+function checkBindMarkers(c: StepCtx, sql: string, path: string): void {
+  let supplied = "";
+  walkInputs(c.s.inputs, ["inputs"], (inp) => {
+    if (str(inp.key) === "queryParams" && typeof inp.value === "string") supplied += inp.value;
+  });
+  const m = findParameterMarkers(replaceSpelBlocks(sql, " ")).find((x) => x.marker === "?" || x.inLiteral || (x.marker.startsWith("&") && !supplied.includes(x.marker.slice(1))));
+  if (!m) return;
+  const what = m.marker === "?" ? (m.inLiteral ? "a '?' the server does not see as text" : "a bare '?' (jsonb ?, ?|, ?&)") : `'${m.marker}'${m.inLiteral ? " in text the server does not see as text" : ""}`;
+  const fix = markerFix(m);
+  c.report({
+    rule: "Q1",
+    message: `SQL contains ${what}; platform-executed SQL treats it as a bind parameter and fails.`,
+    path,
+    step: c.ref,
+    fix: `${fix[0]!.toUpperCase()}${fix.slice(1)}.`,
+    evidence: m.marker === "?" ? "given N parameters but expected 0" : "No value supplied for the SQL parameter",
+  });
+}
+
 function checkSql(c: StepCtx): void {
   const svc = `${str(c.s.serviceName) ?? ""}/${str(c.s.methodName) ?? ""}`;
   const acct = isObj(c.s.accountConfiguration) ? c.s.accountConfiguration.id : undefined;
@@ -497,10 +541,7 @@ function checkSql(c: StepCtx): void {
   if (op && verb && OP_VERBS[op] && !OP_VERBS[op]!.has(verb)) {
     c.report({ rule: "AD-SQL-003", message: `SQL starts with ${verb.toUpperCase()} but the step is db_service/data.${op}.`, path, step: c.ref, fix: `Use the data.${READ_VERBS.has(verb) ? "read" : verb === "insert" ? "add" : verb} service for this statement.` });
   }
-  // `??` is the escaped operator: it reaches the database as `?` (so `??|`, `??&`); only an unpaired `?` is a bind marker.
-  if (skel.replace(/\?\?/g, "").includes("?")) {
-    c.report({ rule: "Q1", message: "SQL contains a bare '?' (jsonb ?, ?|, ?&); platform-executed SQL treats it as a bind parameter and fails.", path, step: c.ref, fix: "Double it (??, ??|, ??&), or use @> (e.g. col @> '[\"x\"]'::jsonb) or jsonb_exists(col, 'x').", evidence: "given N parameters but expected 0" });
-  }
+  checkBindMarkers(c, sql, path);
   if (/[‘’“”]/.test(skel) || /-»/.test(skel)) {
     c.report({ rule: "Q5", message: "SQL contains autoformat damage outside a string literal (curly quotes or '-»' for '->>').", path, step: c.ref, fix: "Retype the quotes as ' and the operator as ->>." });
   } else if (/[–—]/.test(skel)) {

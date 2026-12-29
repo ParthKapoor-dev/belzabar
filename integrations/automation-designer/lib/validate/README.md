@@ -45,7 +45,10 @@ Used by `ad validate`, `ad lint`, and the save / create / publish gate
   and `#{ rows }` find nothing, so an each / times loop is skipped with the run green and a range
   bound counts as 0. A `while` value is an expression (the loop runs until it is true).
   `rangeEndExclusive` is inclusive despite its name. `by` with an expression only warns: its
-  effect was not tried (it could loop forever).
+  effect was not tried (it could loop forever). A name nothing in the method defines, and a list
+  given as text (`[1,2]`), find nothing either; a list's bare name (`rows`) does work. A count or
+  bound that is neither a name nor a number (`"n"`) fails the whole run (400). A name only this or
+  a later step writes is `LP6`, a warning.
 - `AD-REF-002` in a serial loop: a variable the step itself writes is an accumulator, readable from
   the second iteration. It is reported only when the variable has no default (`""` counts as one)
   and the read is inside a larger text or expression without a null check: the first iteration

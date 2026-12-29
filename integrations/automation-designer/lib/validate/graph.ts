@@ -5,11 +5,11 @@
 // fieldCode := key), plus platform helpers. Every `#{root…}` in step inputs,
 // custom code, conditions and loop sources must resolve to one of them.
 
-import { customCodeSource, loopConfig } from "./steps";
+import { customCodeSource, LOOP_NAME_RE, loopConfig } from "./steps";
 import { jsonPath, stepKind, stepRef, walkInputs } from "./schema";
 import { scanSpel, spelRoots } from "./spel";
 import { arr, str, type Report, type StepRef } from "./types";
-import { isObj, str as nonBlank } from "@belzabar/core";
+import { isObj, own, str as nonBlank } from "@belzabar/core";
 
 /** Roots the platform provides in every SpEL context (LoggedInUser: seen on a dev env). */
 const PLATFORM_ROOTS = new Set(["util", "QUOTE", "ESCAPE", "JSON", "Math", "T", "LoggedInUser"]);
@@ -150,9 +150,7 @@ export function checkGraph(body: Record<string, unknown>, report: Report): void 
         const cvar = cm[1]!.trim().split(/[.[]/)[0]!;
         if (!varKeys.has(cvar)) report({ rule: "LP4", message: `Loop counter variable "${cvar}" is not declared in variables[].`, path: at("properties", "repeatStepExecution", "counter"), step: ref });
       }
-      if (loop.type === "LOOP_EXECUTION_ON_INPUT_OUTPUT" && typeof loop.value === "string") {
-        checkRefs(loop.value, at("properties", "repeatStepExecution", "value"), "Loop value", sym, "LP6", ref, report);
-      }
+      checkLoopNames(loop, (k) => at("properties", "repeatStepExecution", k), sym, ref, report);
     }
 
     // Outputs.
@@ -230,6 +228,52 @@ function guardsNull(body: string, name: string): boolean {
   return new RegExp(String.raw`(?<![\w.#$])${name}\s*(?:(?:==|!=|\beq\b|\bne\b)\s*null\b|\?:)|\bnull\s*(?:==|!=|\beq\b|\bne\b)\s*${name}(?![\w.])`, "i").test(body);
 }
 
+/** Loop fields the platform looks up as a name: what they hold, and what a name that finds nothing does (live). */
+const LOOP_LOOKUPS: Record<string, Array<{ key: string; what: string; effect: string; severity?: "warn" }>> = {
+  LOOP_EXECUTION_ON_INPUT_OUTPUT: [{ key: "value", what: "Loop list", effect: "the step is silently skipped" }],
+  LOOP_EXECUTION_ON_NUMBER: [{ key: "value", what: "Loop count", effect: "the step is silently skipped" }],
+  LOOP_EXECUTION_ON_RANGE: [
+    { key: "rangeStartInclusive", what: 'Range loop "from"', effect: "it counts as 0" },
+    { key: "rangeEndExclusive", what: 'Range loop "to"', effect: "it counts as 0" },
+    { key: "incrementalCount", what: 'Range loop "by"', effect: "the loop has no known step", severity: "warn" },
+  ],
+};
+
+/**
+ * LP7 / LP6: a loop's list, count or bound must name something that exists before the step.
+ * A name nothing in the method defines is an error (LP7); one that only this or a later
+ * step writes is LP6. A list also works as a bare name (`rows`, live), so any other
+ * text without `#{…}` (`[1,2]`) is a name that finds nothing.
+ */
+function checkLoopNames(loop: Record<string, unknown>, at: (k: string) => string, sym: Sym, ref: StepRef, report: Report): void {
+  for (const { key, what, effect, severity } of own(LOOP_LOOKUPS, str(loop.type) ?? "") ?? []) {
+    const v = loop[key];
+    if (typeof v !== "string" || !v.trim()) continue; // LP2
+    const list = loop.type === "LOOP_EXECUTION_ON_INPUT_OUTPUT";
+    const name = LOOP_NAME_RE.exec(v)?.[1] ?? (list && !v.includes("#{") ? v : undefined);
+    if (name === undefined) continue; // a number, or LP7 in steps.ts
+    if (sym.before.has(name) || isPlatformRoot(name)) continue;
+    if (sym.laterOrOwn.has(name)) {
+      report({ rule: "LP6", message: `${what} reads #{${name}}, which is only written by this or a later step; it is empty here, so ${effect}.`, path: at(key), step: ref, fix: "Move the writer before this step.", evidence: "v2_step_reorder: reader sees empty" });
+      continue;
+    }
+    const literal = !/^\w+$/.test(name);
+    report({
+      rule: "LP7",
+      ...(severity ? { severity } : {}),
+      message: literal
+        ? `${what} ${JSON.stringify(v)} is not the name of a list: the platform looks the text up as a name and finds nothing, so ${effect}.`
+        : `${what} ${JSON.stringify(v)}: no input, variable or step output is named "${name}", so ${effect}.`,
+      path: at(key),
+      step: ref,
+      fix: literal
+        ? "Hold the list in an input, a variable (type ARRAY, default [1,2]) or an earlier step's output, and loop over its plain name, #{rows}."
+        : `Declare "${name}" (input/variable) or fix the name.`,
+      evidence: `live: ${effect}, run green`,
+    });
+  }
+}
+
 function checkRefs(text: string, path: string, where: string, sym: Sym, undefinedRule: string, ref: StepRef, report: Report): void {
   if (!text.includes("#{")) return;
   const missing = new Set<string>();
@@ -269,7 +313,7 @@ function checkRefs(text: string, path: string, where: string, sym: Sym, undefine
   }
   for (const name of later) {
     report({
-      rule: undefinedRule === "LP6" ? "LP6" : "AD-REF-002",
+      rule: "AD-REF-002",
       message: `${where} reads #{${name}}, which is only written by this or a later step; it reads empty here.`,
       path,
       step: ref,

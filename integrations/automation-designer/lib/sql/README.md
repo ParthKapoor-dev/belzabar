@@ -9,7 +9,7 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
 | `api.ts` | `envUnavailableError` (a 502/503/504 gateway answer is `ENV_UNAVAILABLE`, over core's; core's `apiFetch` already throws it for an HTML 502/503) and the `db_service` lookups: the DB auth list, the read / update / insert / modify operation contracts, and `fetchExecutableCategory` (a PUBLIC chain category to stamp on the posted chain; a lookup that finds none is retried once, and only a found one is cached, per process and env). |
 | `executor.ts` | `sqlDefaultDb`, `resolveSqlDbContext`, `load*Context` (operation + template chain) and `executeSqlReadQuery` / `executeSqlUpdate` / `executeSqlInsert` / `executeSqlModify`. |
 | `payload.ts` | `buildSqlReadPayload`: the template chain with the DB account and query written into its SQL slot. |
-| `read-only.ts` | The client-side gates: read (`checkReadOnlySql`, `assertReadOnlySql`, `splitExplain`, `buildExplainSql`), write (`checkWriteSql`, `assertWriteSql`), `splitSqlStatements` and bind parameters (`findParameterMarker`, `assertNoParameterMarkers`). |
+| `read-only.ts` | The client-side gates: read (`checkReadOnlySql`, `assertReadOnlySql`, `splitExplain`, `buildExplainSql`), write (`checkWriteSql`, `assertWriteSql`), `splitSqlStatements` and bind parameters (`findParameterMarkers`, `assertNoParameterMarkers`). |
 | `columns.ts` | Result columns sharing a name, of which a row keeps one: `duplicateColumns` (from the outermost select list, only where the name is certain), `duplicateKeys` (from a `--typed` row's text) and the warning. |
 | `typed.ts` | `sql run --typed`: `buildTypedSql` (the statement wrapped as `select to_json(row) from (<statement>) row`) and `readTypedRows` (the JSON rows parsed back; a number a JavaScript number cannot hold exactly kept as its text). |
 | `spel-render.ts` | `sql explain --param`: `parseSqlParams` and `renderSpel` / `renderSpelOrThrow` (a step's `#{name}`, `#{a.b[0]}` and `#{QUOTE.SQL:name}` blocks rendered locally; any other block is named in `SQL_SPEL_UNRENDERED`). |
@@ -45,10 +45,12 @@ which is posted as an inline test (`POST /rest/api/automation/chain/test`).
   `SQL_EMPTY_STATEMENT`; another kind is `SQL_WRONG_STATEMENT`. Checked at parse time and again
   in the executors (the TUI calls them directly).
 - **Bind-parameter gate.** The server runs run / explain / update / insert statements through
-  Spring's named-parameter template with no parameters, so a lone `?` or a `:name` (the `:6`
-  of `arr[1:6]`) fails there. `findParameterMarker` mimics that parser and
-  `assertNoParameterMarkers` refuses them first (`SQL_PARAMETER_MARKER`); `??` (reaches the DB
-  as `?`), `arr[1: 6]` and `arr[1\:6]` pass (proven live).
+  Spring's named-parameter template with no parameters, then through the PostgreSQL driver. A
+  lone `?`, a `:name` (the `:6` of `arr[1:6]`) or an `&name` (`??&array[…]`) fails there, even
+  inside `$$…$$`, after the `\'` of an `E'…'` or in a nested comment, which Spring's parser does
+  not know. `findParameterMarkers` mimics both parsers and `assertNoParameterMarkers` refuses
+  them first (`SQL_PARAMETER_MARKER`); `??` (reaches the DB as `?`), `arr[1: 6]` and `arr[1\:6]`
+  pass (proven live). The validator's `Q1` uses the same scan for a method's SQL steps.
 - **Failures.** A statement the database refuses (`SQL_QUERY_FAILED`, `SQL_UPDATE_QUERY_FAILED`,
   …) has the database's own message in `error.message` (exception class names, Spring's
   `SQL [<query>]:` wrapper and `ERROR:` removed). The raw response repeats that message, with

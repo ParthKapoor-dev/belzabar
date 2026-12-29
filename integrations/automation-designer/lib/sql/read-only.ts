@@ -62,23 +62,36 @@ interface ReadOnlyVerdict {
 /**
  * Remove comments and blank out string literals, quoted identifiers and
  * dollar-quoted bodies. Unterminated literals/comments swallow the rest of
- * the input (and are reported by `checkReadOnlySql`).
+ * the input (and are reported by `checkReadOnlySql`). `literals` are the `[from, to)`
+ * ranges of the comments, strings and quoted names.
  */
-export function stripSqlLiterals(sql: string): { text: string; unterminated: boolean; semicolons: number[] } {
+export function stripSqlLiterals(sql: string): { text: string; unterminated: boolean; semicolons: number[]; literals: Array<[number, number]> } {
   let out = "";
   /** Offsets in `sql` of the statement-separating `;` (outside literals and comments). */
   const semicolons: number[] = [];
+  const literals: Array<[number, number]> = [];
   let i = 0;
   const n = sql.length;
+  let from = 0;
+  /** The literal or comment that starts at `from` ends before `i`. */
+  const close = (text: string) => {
+    literals.push([from, i]);
+    out += text;
+  };
+  const unterminated = () => {
+    literals.push([from, n]);
+    return { text: out, unterminated: true, semicolons, literals };
+  };
   while (i < n) {
     const c = sql[i]!;
     const next = sql[i + 1];
+    from = i;
 
     // -- line comment
     if (c === "-" && next === "-") {
       const end = sql.indexOf("\n", i);
       i = end === -1 ? n : end;
-      out += " ";
+      close(" ");
       continue;
     }
     // /* block comment */ (Postgres nests them)
@@ -94,8 +107,8 @@ export function stripSqlLiterals(sql: string): { text: string; unterminated: boo
           i += 2;
         } else i++;
       }
-      if (depth > 0) return { text: out, unterminated: true, semicolons };
-      out += " ";
+      if (depth > 0) return unterminated();
+      close(" ");
       continue;
     }
     // 'string' ('' escapes; E'…' also allows backslash escapes)
@@ -119,8 +132,8 @@ export function stripSqlLiterals(sql: string): { text: string; unterminated: boo
         }
         i++;
       }
-      if (!closed) return { text: out, unterminated: true, semicolons };
-      out += "''";
+      if (!closed) return unterminated();
+      close("''");
       continue;
     }
     // "quoted identifier"
@@ -139,19 +152,19 @@ export function stripSqlLiterals(sql: string): { text: string; unterminated: boo
         }
         i++;
       }
-      if (!closed) return { text: out, unterminated: true, semicolons };
-      out += " qident ";
+      if (!closed) return unterminated();
+      close(" qident ");
       continue;
     }
     // $tag$ dollar-quoted $tag$ (a `$` inside a name, `a$b$c`, starts none)
-    if (c === "$" && !/[A-Za-z0-9_$]/.test(sql[i - 1] ?? "")) {
-      const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
+    if (c === "$" && !/[A-Za-z0-9_$\u0080-\uffff]/.test(sql[i - 1] ?? "")) {
+      const m = /^\$([A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/.exec(sql.slice(i));
       if (m) {
         const tag = m[0];
         const end = sql.indexOf(tag, i + tag.length);
-        if (end === -1) return { text: out, unterminated: true, semicolons };
+        if (end === -1) return unterminated();
         i = end + tag.length;
-        out += "''";
+        close("''");
         continue;
       }
     }
@@ -159,7 +172,7 @@ export function stripSqlLiterals(sql: string): { text: string; unterminated: boo
     out += c;
     i++;
   }
-  return { text: out, unterminated: false, semicolons };
+  return { text: out, unterminated: false, semicolons, literals };
 }
 
 /**
@@ -346,35 +359,44 @@ export function assertWriteSql(sql: string, kind: SqlWriteKind): void {
   );
 }
 
-// The server runs run/explain/update/insert statements through Spring's
-// NamedParameterJdbcTemplate with no parameters. Its parser (which skips only
-// '…' / "…" literals and comments, not dollar quotes) treats a lone `?` and a
-// `:name` (`:` followed by anything but a separator, e.g. the `:6` of
-// `arr[1:6]`) as bind parameters, and the statement then fails with "given 1
-// parameters but expected 0" / "No value registered for key '6'". `??` reaches
-// the database as `?` (proven live); `[1: 6]` and `[1\:6]` are not parameters.
+// The server runs run/explain/update/insert statements, and a method's SQL steps, through
+// two parsers one after the other, and each sees bind parameters of its own (proven live,
+// read and write statements alike):
+//   1. Spring's NamedParameterJdbcTemplate skips '…' / "…" literals and comments, but knows
+//      neither dollar quotes, nor the \' of an E'…' string, nor nested comments. A lone `?`
+//      (not `??`, `?|`, `?&`) fails "given 1 parameters but expected 0"; `:name` and `&name`
+//      (up to the next separator: the `:6` of `arr[1:6]`, the `&array[` of `??&array[…]`)
+//      fail "No value supplied for the SQL parameter". `[1: 6]`, `[1\:6]` and `& name` are not.
+//   2. The PostgreSQL driver skips every literal and comment correctly and takes any other
+//      `?` as a parameter, `?|` and `?&` too ("No value specified for parameter 1"). Only
+//      `??` passes, as the operator `?`; inside a literal the driver leaves `??` as it is.
 const SPRING_PARAM_SEPARATORS = new Set([..."\"':&,;()|=+-*%/\\<>^]"]);
 
-/** The first bind-parameter marker the server would see (`?` or `:name`), or undefined. */
-export function findParameterMarker(sql: string): { marker: string; index: number } | undefined {
+interface ParameterMarker {
+  /** `?`, `:name` or `&name`, as written. */
+  marker: string;
+  index: number;
+  /** PostgreSQL reads it as text (a literal, quoted name or comment); only the server's first parser takes it for a parameter. */
+  inLiteral: boolean;
+}
+
+/** Every bind-parameter marker the server would see in `sql`, in order. */
+export function findParameterMarkers(sql: string): ParameterMarker[] {
+  const { literals } = stripSqlLiterals(sql);
+  const inLiteral = (i: number) => literals.some(([from, to]) => i >= from && i < to);
+  const found = new Map<number, ParameterMarker>();
+  const add = (marker: string, index: number) => found.set(index, { marker, index, inLiteral: inLiteral(index) });
   const n = sql.length;
+
+  // 1. Spring
   let i = 0;
   while (i < n) {
     const c = sql[i]!;
     const next = sql[i + 1];
-    if (c === "'" || c === '"') {
-      const end = sql.indexOf(c, i + 1);
-      i = end === -1 ? n : end + 1;
-      continue;
-    }
-    if (c === "-" && next === "-") {
-      const end = sql.indexOf("\n", i);
-      i = end === -1 ? n : end + 1;
-      continue;
-    }
-    if (c === "/" && next === "*") {
-      const end = sql.indexOf("*/", i + 2);
-      i = end === -1 ? n : end + 2;
+    const skipTo = c === "'" || c === '"' ? c : c === "-" && next === "-" ? "\n" : c === "/" && next === "*" ? "*/" : undefined;
+    if (skipTo) {
+      const end = sql.indexOf(skipTo, i + (skipTo === c ? 1 : 2));
+      i = end === -1 ? n : end + skipTo.length;
       continue;
     }
     if (c === "\\" && next === ":") {
@@ -382,36 +404,60 @@ export function findParameterMarker(sql: string): { marker: string; index: numbe
       continue;
     }
     if (c === "?") {
-      if (next === "?") {
+      if (next === "?" || next === "|" || next === "&") {
         i += 2;
         continue;
       }
-      return { marker: "?", index: i };
+      add("?", i);
     }
-    if (c === ":") {
-      if (next === ":") {
+    if (c === ":" || c === "&") {
+      if (c === ":" && next === ":") {
         i += 2;
         continue;
       }
       let j = i + 1;
       while (j < n && !SPRING_PARAM_SEPARATORS.has(sql[j]!) && !/\s/.test(sql[j]!)) j++;
-      if (j - i > 1) return { marker: sql.slice(i, j), index: i };
+      if (j - i > 1) add(sql.slice(i, j), i);
+      i = j;
+      continue;
     }
     i++;
   }
-  return undefined;
+
+  // 2. the driver
+  for (i = 0; i < n; i++) {
+    if (sql[i] !== "?") continue;
+    const literal = literals.find(([from, to]) => i >= from && i < to);
+    if (literal) i = literal[1] - 1;
+    else if (sql[i + 1] === "?") i++;
+    else add("?", i);
+  }
+  return [...found.values()].sort((a, b) => a.index - b.index);
+}
+
+/** What to write instead of a marker the server would refuse. */
+export function markerFix(m: ParameterMarker): string {
+  if (m.inLiteral) {
+    return (
+      "PostgreSQL reads it as text, but the server's own parser does not skip $$…$$ strings, a \\' inside E'…' or a nested comment: " +
+      "write the text as a plain '…' string (a quote inside it doubled: '')" + (m.marker === "?" ? "; '??' there would stay two question marks" : "")
+    );
+  }
+  if (m.marker.startsWith("&")) return `put a space after the '&': '& ${m.marker.slice(1)}'`;
+  if (m.marker.startsWith(":")) return "write an array slice with a space after the colon: arr[1: 6]";
+  return "write the jsonb operators doubled: '??', '??|', '??&' (or use jsonb_exists(col, 'key') / col->'key' IS NOT NULL)";
 }
 
 /** Refuse (SQL_PARAMETER_MARKER) a statement the server would read bind parameters from. */
 export function assertNoParameterMarkers(sql: string, command: string): void {
-  const found = findParameterMarker(sql);
+  const found = findParameterMarkers(sql)[0];
   if (!found) return;
   const around = sql.slice(Math.max(0, found.index - 20), found.index + found.marker.length + 20).replace(/\s+/g, " ");
   const what = found.marker === "?" ? "a lone '?'" : `'${found.marker}'`;
+  const fix = markerFix(found);
   throw new CliError(
     `'${command}': the statement has ${what} (…${around}…), which the server reads as a bind parameter, and none are sent. ` +
-      `Write the jsonb operators doubled: '??', '??|', '??&' (or use jsonb_exists(col, 'key') / col->'key' IS NOT NULL); ` +
-      `write an array slice with a space after the colon: arr[1: 6].`,
+      `${fix[0]!.toUpperCase()}${fix.slice(1)}.`,
     { code: "SQL_PARAMETER_MARKER", details: { marker: found.marker, offset: found.index } },
   );
 }

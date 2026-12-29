@@ -148,6 +148,17 @@ describe("LP1–LP7 (test_validate_lp.py)", () => {
     ["each over a path", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{items.rows}" }, "value"],
     ["each over an elvis", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{idx ?: items}" }, "value"],
     ["range to", { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "0", rangeEndExclusive: "#{items.size()}" }, "rangeEndExclusive"],
+    // `"times":"n"` made every run fail (400); a name nothing defines, or a literal list, skipped the step
+    ["times with a bare name", { type: "LOOP_EXECUTION_ON_NUMBER", value: "n" }, "value"],
+    ["times with a hex number", { type: "LOOP_EXECUTION_ON_NUMBER", value: "0x2" }, "value"],
+    ["times over an undeclared name", { type: "LOOP_EXECUTION_ON_NUMBER", value: "#{undeclared}" }, "value"],
+    ["each over an undeclared name", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{undeclared}" }, "value"],
+    ["each over a literal list", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "[1,2]" }, "value"],
+    ["each over a number", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "3" }, "value"],
+    ["each over a bare path", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "items.x" }, "value"],
+    ["range to a bare name", { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "0", rangeEndExclusive: "n" }, "rangeEndExclusive"],
+    ["range to an undeclared name", { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "0", rangeEndExclusive: "#{undeclared}" }, "rangeEndExclusive"],
+    ["range from an undeclared name", { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "#{undeclared}", rangeEndExclusive: "2" }, "rangeStartInclusive"],
     ["range from", { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "#{idx - 1}", rangeEndExclusive: "3" }, "rangeStartInclusive"],
   ];
   for (const [label, rse, key] of LP7_BAD) {
@@ -167,10 +178,18 @@ describe("LP1–LP7 (test_validate_lp.py)", () => {
     const m = method({ type: "LOOP_EXECUTION_ON_NUMBER", value: "#{items" });
     expect([fires(m, "AD-SPEL-001"), firesAny(m, "LP7")]).toEqual([true, false]);
   });
-  test("LP6 unresolved loop value is a warning", () => {
-    const m = method({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{doesNotExist}" }, { valueInput: false });
-    expect(warns(m, "LP6").length).toBe(1);
-    expect(errs(m, "LP6")).toEqual([]);
+  test("LP7 accepts every number the server parses, and a list by its bare name (live)", () => {
+    for (const value of ["3", " 2 ", "+2", "2.0", "2.", "1e1", "02", "-1", "0", 2]) expect(lp(method({ type: "LOOP_EXECUTION_ON_NUMBER", value }))).toEqual([]);
+    expect(lp(method({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "items" }))).toEqual([]);
+    expect(lp(method({ type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: " 0", rangeEndExclusive: "2.5", incrementalCount: "1" }))).toEqual([]);
+    const by = method({ type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "0", rangeEndExclusive: "3", incrementalCount: "n" });
+    expect(lp(by).map((x) => [x.rule, x.severity])).toEqual([["LP7", "warn"]]);
+  });
+  test("LP6 a list or count only this or a later step writes is a warning", () => {
+    for (const type of ["LOOP_EXECUTION_ON_INPUT_OUTPUT", "LOOP_EXECUTION_ON_NUMBER"]) {
+      const m = method({ type, value: "#{r}" });
+      expect(lp(m).map((x) => [x.rule, x.severity])).toEqual([["LP6", "warn"]]);
+    }
   });
   test("no loop → no LP finding", () => expect(lp({ ...SIMPLE_ECHO })).toEqual([]));
 });
