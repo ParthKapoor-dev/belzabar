@@ -45,6 +45,35 @@ describe("show / fetch on a soft-deleted method", () => {
     });
   }
 
+  const npe = respond({ status: 400, json: { errorMessage: "java.lang.NullPointerException" } });
+  const apiUuid = String(v1.automationApiUuid ?? "").trim();
+  const api = (response: unknown) => ({ method: "GET", url: `/rest/api/automation/chain/${apiUuid}`, response });
+
+  test("a bare NullPointerException is a deletion only when the method's automation API is gone", async () => {
+    expect(apiUuid).toMatch(/^[0-9a-f]{32}$/);
+    using _cfg = withTempEnvConfig(ENVS);
+    const read = async (extra: unknown[]) => {
+      using _ff = fakeFetch([...extra, ...routes(npe)] as never).install();
+      return (await runCommand(showCommand, [UUID, "--force"], { env: "t-dev" })).envelope;
+    };
+    expect((await read([api(respond({ text: "" }))]))?.error?.details).toMatchObject({ deleted: true });
+    // the API is there, or its read proves nothing: a live method the server cannot convert
+    for (const answer of [{ uuid: apiUuid, uri: "x" }, respond({ status: 500, text: "" }), respond({ text: "<html>login</html>" }), respond({ status: 404, text: "" })]) {
+      expect((await read([api(answer)]))?.ok).toBe(true);
+    }
+  });
+
+  test("a V1 record without an API uuid is never called deleted, and other failures are not probed", async () => {
+    using _cfg = withTempEnvConfig(ENVS);
+    const { automationApiUuid: _drop, ...noApi } = v1;
+    using _ff = fakeFetch([{ method: "GET", url: `/rest/api/automation/chain/${UUID}`, response: noApi }, ...routes(npe)] as never).install();
+    expect((await runCommand(showCommand, [UUID, "--force"], { env: "t-dev" })).envelope?.ok).toBe(true);
+    _ff.restore();
+    using ff = fakeFetch([api(respond({ text: "" })), ...routes(respond({ status: 400, json: { errorMessage: "cannot convert" } }))] as never).install();
+    expect((await runCommand(showCommand, [UUID, "--force"], { env: "t-dev" })).envelope?.ok).toBe(true);
+    expect(ff.requests.some((q) => q.url.includes(apiUuid))).toBe(false);
+  });
+
   test("a live method still shows (a successful V2 read clears the gone mark); a V2 read that fails otherwise does not block V1", async () => {
     using _cfg = withTempEnvConfig(ENVS);
     using _ff = fakeFetch(routes(v2)).install();

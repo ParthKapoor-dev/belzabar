@@ -5,6 +5,7 @@
 
 import { apiFetch, CliError, currentCacheEnv, ensureApiOk, expectJson } from "@belzabar/core";
 import { markMethodGone, unmarkMethodGone } from "../method-finder";
+import { fetchRawChain, normalizeUuid } from "@belzabar/core/platform";
 import type { V2MethodResponse } from "../types/v2-wire";
 import { fetchRawMethod as fetchV1Method } from "./v1";
 
@@ -26,10 +27,13 @@ async function fetchChainJson<T>(response: Response, path: string, uuid: string)
     });
   }
   // A soft-deleted method has no automation API: the V2 GET answers 400 with
-  // an NPE ("automationAPI" is null) while V1 still returns the record.
+  // an NPE ("automationAPI" is null) while V1 still returns the record. A JVM
+  // that has thrown it often enough drops the message (bare
+  // `java.lang.NullPointerException`, live), which says nothing about the
+  // cause: then the API record itself is looked up.
   if (response.status === 400) {
     const text = await response.clone().text().catch(() => "");
-    if (/automationAPI\\?"? is null/.test(text)) {
+    if (/automationAPI\\?"? is null/.test(text) || (/NullPointerException/.test(text) && (await hasNoAutomationApi(uuid)))) {
       throw new CliError(`Method ${uuid} has no automation API on the server (soft-deleted?).`, {
         code: "METHOD_NOT_FOUND",
         details: { uuid, path, status: 400, reason: "automationAPI is null" },
@@ -38,6 +42,26 @@ async function fetchChainJson<T>(response: Response, path: string, uuid: string)
   }
   await checkResponse(response, path);
   throw new Error("unreachable");
+}
+
+/**
+ * True only when the method's V1 record names its automation API and the server no longer
+ * has that API (200 with an empty body), which is what a soft delete leaves behind. Any
+ * doubt (no V1 record, no API uuid in it, a failed read) is false: a live method the
+ * server merely cannot convert must never be called deleted.
+ */
+async function hasNoAutomationApi(uuid: string): Promise<boolean> {
+  try {
+    const fail = (): never => { throw new Error("unreadable"); }; // an error or a non-JSON answer proves nothing
+    const opts = { onError: fail, badJson: fail };
+    const record = await fetchRawChain<Record<string, unknown>>(uuid, opts);
+    const api = record.found ? normalizeUuid(record.body.automationApiUuid) : null;
+    if (!api) return false;
+    const got = await fetchRawChain(api, opts);
+    return !got.found && got.reason === "empty";
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchRawMethod(uuid: string): Promise<V2MethodResponse> {
