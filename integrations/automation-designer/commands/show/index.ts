@@ -716,6 +716,7 @@ const command: CommandModule<ShowMethodArgs, ShowData | FanOutData<ShowData>> = 
         },
       });
       const lean = pruneEmpty<CompactData>({ view: "compact", ...viewSource, ...view, ...(target.kind === "uuid" ? { note: steplessNote(method) } : {}) });
+      lean.steps ??= []; // a stepless method still has the key, as in the default view
       // Asked for → always a list (D5): pruneEmpty drops an empty one.
       if (view.blocks && !lean.blocks) lean.blocks = [];
       return ok<ShowData>(lean, { sourceVersion: method.sourceVersion });

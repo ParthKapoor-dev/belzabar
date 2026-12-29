@@ -69,7 +69,7 @@ export const RULES = {
   "AD-SQL-002": { severity: "error", layer: "L2", description: "SQL step has no accountConfiguration.id (runtime 'Failed to execute automation!')" },
   "AD-SQL-003": { severity: "warn", layer: "L2", description: "SQL statement verb does not match the step operation (e.g. UPDATE in data.read)" },
   "AD-SQL-004": { severity: "warn", layer: "L2", description: "#{…} spliced into queryString; use :param + body.queryParams (#{QUOTE.SQL:x} is escaped: not flagged)" },
-  Q1: { severity: "error", layer: "L2", description: "Platform-executed SQL holds a bind-parameter marker: a bare '?' (jsonb ?/?|/?&: write ??, or use @> / jsonb_exists), a '?' or ':name' inside $$…$$, after E'…\\'' or in a nested comment (the server's parser reads it: use a plain '…' string), or an &name nothing supplies; every run fails" },
+  Q1: { severity: "error", layer: "L2", description: "Platform-executed SQL holds a bind-parameter marker: a bare '?' (jsonb ?/?|/?&: write ??, or use @> / jsonb_exists), a '?' or ':name' inside $$…$$, after E'…\\'' or in a nested comment (the server's parser reads it: use a plain '…' string), or an &name or array-slice bound (arr[1:2]: write arr[1: 2]) nothing supplies; every run fails" },
   Q5: { severity: "error", layer: "L2", description: "Autoformat damage in SQL: curly quotes or '-»' outside a string literal (error); en/em dash (warn)" },
   "AD-IN-001": { severity: "warn", layer: "L2", description: "ARRAY step input with a value keeps a value-less child placeholder from the older editor (every run fails 'getInputMappingDetails() is null')" },
   CI1: { severity: "warn", layer: "L2", description: "Step input holds SpEL with combineInput:false ('This Exactly'); runs via API but not from the AD UI" },

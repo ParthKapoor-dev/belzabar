@@ -156,6 +156,14 @@ describe("D5: shapes do not depend on the method", () => {
     expect(data.note).toContain("built-in");
     expect(((await show(builtIn(), ["--compact"])).envelope?.data as any).note).toBe(data.note);
     expect(((await show(builtIn(), ["--story"])).envelope?.data as any).markdown).toContain("built-in service method");
+    // the human compact view renders without steps too
+    for (const m of [builtIn(), parsed({ steps: [] })]) {
+      const env = (await show(m, ["--compact"])).envelope!;
+      expect((env.data as any).steps).toEqual([]);
+      const text: string[] = [];
+      showCommand.presentHuman!(env as never, { text: (t: string) => text.push(t) } as never);
+      expect(text.join("\n")).toContain((env.data as any).note);
+    }
     // an empty user draft is not a built-in
     expect(((await show(parsed({ steps: [] }), [])).envelope?.data as any).note).toBe("No steps yet: this draft does nothing.");
   });

@@ -27,7 +27,7 @@ Global Flags:
 
 Rules:
   Validator (L1-L3, errors block saves): see `wi-impl ad validate`; includes SQL
-  Q1 (bare ? jsonb operator: write ??; a ? inside $$…$$), Q5 (autoformat damage), AD-SQL-004 (#{} spliced
+  Q1 (bare ? jsonb operator: write ??; a ? inside $$…$$; arr[1:2]: write arr[1: 2]), Q5 (autoformat damage), AD-SQL-004 (#{} spliced
   into SQL; #{QUOTE.SQL:x} is the escaped form and is not flagged), SP1 (nested
   ternary), AD-SPEL-007 (a } inside a string in #{…}: the platform ends the
   block there; write T(Character).toString(125)), LP7 (a loop list, count or

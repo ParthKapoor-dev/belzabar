@@ -498,12 +498,23 @@ const OP_VERBS: Record<string, Set<string>> = {
  * parameter, and so is an `&name` that body.queryParams supplies; what a `#{…}` puts in is not
  * known here.
  */
+/** The `:2` of an array slice (`arr[1:2]`, `arr[1:f(x)]`) that no queryParams entry supplies; `arr[1:n]` with a supplied `n` is a real parameter. */
+function isSliceBound(sql: string, index: number, marker: string, supplied: string): boolean {
+  if (!/\[[^[\]]*$/.test(sql.slice(0, index))) return false;
+  const name = marker.slice(1);
+  if (/^\d/.test(name)) return !supplied.includes(`"${name}"`);
+  return !supplied.includes(name) && !supplied.includes("#{"); // a spliced parameter list may hold it
+}
+
 function checkBindMarkers(c: StepCtx, sql: string, path: string): void {
   let supplied = "";
   walkInputs(c.s.inputs, ["inputs"], (inp) => {
     if (str(inp.key) === "queryParams" && typeof inp.value === "string") supplied += inp.value;
   });
-  const m = findParameterMarkers(replaceSpelBlocks(sql, " ")).find((x) => x.marker === "?" || x.inLiteral || (x.marker.startsWith("&") && !supplied.includes(x.marker.slice(1))));
+  const text = replaceSpelBlocks(sql, " ");
+  const m = findParameterMarkers(text).find(
+    (x) => x.marker === "?" || x.inLiteral || (x.marker.startsWith("&") ? !supplied.includes(x.marker.slice(1)) : isSliceBound(text, x.index, x.marker, supplied)),
+  );
   if (!m) return;
   const what = m.marker === "?" ? (m.inLiteral ? "a '?' the server does not see as text" : "a bare '?' (jsonb ?, ?|, ?&)") : `'${m.marker}'${m.inLiteral ? " in text the server does not see as text" : ""}`;
   const fix = markerFix(m);
