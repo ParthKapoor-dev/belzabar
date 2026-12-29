@@ -69,6 +69,17 @@ describe("ad test-case run-suite --wait", () => {
     expect(ad.ff.requests.some((q) => q.url.includes("/testsuite/execute"))).toBe(false);
   });
 
+  test("a stored input the method does not have only warns: the case runs without it", async () => {
+    wire((n) => `Hello ${n}`, (s) => {
+      s.testCases.length = 1;
+      s.testCases[0].inputs.push({ ...s.testCases[0].inputs[0], fieldCode: "dropped" });
+    });
+    const r = await runCommand(testCaseCommand, ["run-suite", DRAFT, "--wait", "--yes"], { env: ENV });
+    expect(r.envelope?.ok).toBe(true);
+    expect(String(r.envelope?.meta.warnings)).toContain("'dropped'");
+    expect(String((r.envelope?.data as any).cases[0].warnings)).toContain("input 'dropped' is not run");
+  });
+
   // B8 / B57: a case whose assertions are not all evaluated was reported PASS.
   test("unevaluated assertions → NOT_CHECKED, never PASS; the old infix contains is flagged", async () => {
     wire((n) => `Hello ${n}`, (s) => {

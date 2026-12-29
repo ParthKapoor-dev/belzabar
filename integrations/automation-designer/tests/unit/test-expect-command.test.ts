@@ -418,6 +418,18 @@ describe("ad test --compare-published: what is compared (B4)", () => {
     expect(c).toMatchObject({ identical: true, outputsCompared: false, differences: [] });
   });
 
+  test("a failure only one copy's successful run tolerated is still a difference, though neither has a failedStep", async () => {
+    const tolerated = (b: any) => {
+      b.services[0].executionStatus = { executed: false, failed: true, statusCode: 500, message: "boom" };
+    };
+    wireRuns(() => {}, tolerated);
+    const d = await compare();
+    expect(d.compare).toMatchObject({ identical: false, mismatches: ["failedStep"] });
+    expect([d.failedStep, d.compare.published.failedStep, d.compare.published.toleratedFailures[0].summary]).toEqual([null, null, "boom"]);
+    wireRuns(tolerated, tolerated);
+    expect((await compare()).compare.identical).toBe(true);
+  });
+
   test("a different HTTP status is a difference", async () => {
     wireRuns(failAt(1, "denied", 403), failAt(1, "denied", 422));
     expect((await compare()).compare.mismatches).toEqual(["statusCode"]);

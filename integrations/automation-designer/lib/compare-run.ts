@@ -104,7 +104,7 @@ export interface RunComparison {
   outputsCompared: boolean;
 }
 
-const failure = (r: TestRun) => (r.failedStep ? `${r.failedStep.index}\u0000${r.failedStep.parsedError.summary}` : "");
+const failure = (r: TestRun) => (r.failurePoint ? `${r.failurePoint.step}\u0000${r.failurePoint.summary}` : "");
 
 export function compareRuns(draft: TestRun, published: TestRun, opts: CompareOptions): RunComparison {
   const mismatches: Mismatch[] = [];

@@ -33,6 +33,7 @@ import {
   WRITE_ACTIONS,
 } from "../../lib/test-cases/suite";
 import { runSuiteCases, type SuiteRunSummary } from "../../lib/test-cases/run-suite";
+import { failureLine } from "../../lib/test-run";
 import { splitInputPair } from "../../lib/input-collector";
 import type { HydratedMethod } from "../../lib/types/common";
 
@@ -525,6 +526,8 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
             ["Test cases", suite.cases.map((c) => c.file.name).join(", ")],
           ]);
           logIntent("POST", `/rest/api/automation/chain/test (x${suite.cases.length})`, { chainUuid: uuid, wait: true });
+          const stale = storedInputsWarning(suite.cases.flatMap((c) => checkCaseContract(c.file, method)));
+          if (stale) context.warn(stale);
           const summary = await runSuiteCases(method, suite);
           if (summary.noChecks) {
             context.warn(`${summary.noChecks} of ${summary.total} case(s) check nothing (no assertions, no expected refusal): ${summary.cases.filter((c) => c.noChecks).map((c) => c.name).join(", ")}. They pass whenever the run succeeds.`);
@@ -742,7 +745,7 @@ const command: CommandModule<TestCaseArgs, TestCaseData> = {
       for (const c of data.cases) {
         const why =
           c.status === "ERROR"
-            ? ` — ${c.error ?? c.failedStep?.parsedError.summary ?? "execution failed"}`
+            ? ` — ${c.error ?? (c.failedStep ? failureLine(c.failedStep.parsedError) : "execution failed")}`
             : c.status === "FAIL"
               ? ` — ${[...(c.expectedFailure?.reason ? [c.expectedFailure.reason] : []), ...c.assertions.results.filter((r) => !r.pass).map((r) => `${r.expectation} (${r.reason})`)].join("; ")}`
               : "";

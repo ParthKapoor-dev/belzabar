@@ -1,6 +1,6 @@
 import { readFile } from "fs/promises";
 import { CliError, defineArgs, failWithData, ok, printErr, type CommandContext, type CommandModule } from "@belzabar/core";
-import { InputCollector } from "../../lib/input-collector";
+import { assertKnownInputs, InputCollector } from "../../lib/input-collector";
 import { fetchLiveMethod } from "../../lib/view-fetch";
 import { resolveMethodUuid } from "@belzabar/core/platform";
 import { AD_YES_FLAG } from "../../lib/args/common";
@@ -8,6 +8,7 @@ import { requireConfirmation } from "../../lib/args/confirm";
 import { compareRuns, parseIgnorePath, type CompareOptions, type RunComparison } from "../../lib/compare-run";
 import {
   counterpart,
+  failureLine,
   runInlineTest,
   type ExitedAt,
   type FailedStep,
@@ -83,6 +84,7 @@ interface CompareBlock extends RunComparison {
     statusCode: number | null;
     outputs: Record<string, unknown>;
     failedStep: FailedStep | null;
+    toleratedFailures?: ToleratedFailure[];
     trace: ServiceTraceRow[];
     timing: RunTiming;
     /** The same expectations evaluated on the published run (informational). */
@@ -114,6 +116,7 @@ interface TestMethodData {
   parsedOutput: unknown;
   /** Every method output: code → value. */
   outputs: Record<string, unknown>;
+  /** The step that ended a failed run; null when the run succeeded (see toleratedFailures). */
   failedStep: FailedStep | null;
   /** The steps that failed without ending the run; absent when none did. */
   toleratedFailures?: ToleratedFailure[];
@@ -212,6 +215,7 @@ function refusedRun(err: unknown): TestRun {
     outputs: {},
     outputTypes: {},
     failedStep: null,
+    failurePoint: null,
     toleratedFailures: [],
     failure: message ? { summary: message, detail: message, type: "UNKNOWN" } : null,
     literalInputs: [],
@@ -248,8 +252,8 @@ function runProblem(run: TestRun, expectations: Expectation[], expect: ExpectedF
   if (run.success || refusal) return null;
   const http = run.statusCode != null ? ` (HTTP ${run.statusCode})` : "";
   const where = run.failedStep
-    ? ` at step ${run.failedStep.index}${http}: ${run.failedStep.parsedError.summary}`
-    : `${http}${run.failure ? `: ${run.failure.summary}` : ""}`;
+    ? ` at step ${run.failedStep.index}${http}: ${failureLine(run.failedStep.parsedError)}`
+    : `${http}${run.failure ? `: ${failureLine(run.failure)}` : ""}`;
   const hint = run.failedStep?.hint ? ` ${run.failedStep.hint}` : "";
   const tolerated = run.toleratedFailures.length ? ` Tolerated before it: ${run.toleratedFailures.map((t) => `step ${t.step} (${t.summary})`).join(", ")}.` : "";
   return { code: "AD_TEST_FAILED", message: `The method execution FAILED${where}.${hint}${tolerated}` };
@@ -397,6 +401,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
     let expectFailure: ExpectedFailure | undefined;
     if (a.caseFile) {
       const c = await loadCase(a.caseFile, context.warn);
+      assertKnownInputs(draft.inputs, c.values, a.caseFile, { path: a.caseFile });
       values = a.inputPairs.length > 0 ? { ...c.values, ...(await InputCollector.collect(draft.inputs.map((i) => ({ ...i, required: false })), undefined, a.inputPairs)) } : c.values;
       // a case may expect the route's own refusal of a missing input
       if (!c.expect) requireInputs(draft, values, a.caseFile);
@@ -518,7 +523,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
         ...compareRuns(run, pub, opts),
         ...(a.ignore.length || a.ignoreOrder ? { ignored: { paths: a.ignore, order: a.ignoreOrder } } : {}),
         draft: { status: run.status, statusCode: run.statusCode, timing: run.timing },
-        published: { status: pub.status, statusCode: pub.statusCode, outputs: pub.outputs, failedStep: pub.failedStep, trace: pub.trace, timing: pub.timing },
+        published: { status: pub.status, statusCode: pub.statusCode, outputs: pub.outputs, failedStep: pub.failedStep, ...(pub.toleratedFailures.length > 0 ? { toleratedFailures: pub.toleratedFailures } : {}), trace: pub.trace, timing: pub.timing },
       };
       if (expectations.length > 0) data.compare.published.expectations = block(evaluateExpectations(pub.outputs, expectations, pub.outputTypes));
       if (a.raw) data.raw = { executionResult: run.executionResult, publishedExecutionResult: pub.executionResult };
@@ -594,7 +599,7 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
             ["Step", data.failedStep.index],
             ["Automation ID", data.failedStep.automationId],
             ["Description", data.failedStep.description],
-            ["Summary", data.failedStep.parsedError.summary],
+            ["Summary", failureLine(data.failedStep.parsedError)],
           ],
         );
         ui.text(data.failedStep.parsedError.detail);
@@ -642,8 +647,11 @@ const command: CommandModule<TestMethodArgs, TestMethodData | TestCasesData> = {
         if (c.draft.status !== c.published.status) ui.warn(`Status differs: draft ${c.draft.status}, published ${c.published.status}.`);
         if (c.mismatches.includes("statusCode")) ui.warn(`HTTP status differs: draft ${c.draft.statusCode ?? "-"}, published ${c.published.statusCode ?? "-"}.`);
         if (c.mismatches.includes("failedStep")) {
-          const f = (x: FailedStep | null) => (x ? `step ${x.index}: ${x.parsedError.summary}` : "none");
-          ui.warn(`Failing step differs: draft ${f(data.failedStep)}, published ${f(c.published.failedStep)}.`);
+          const f = (x: { failedStep: FailedStep | null; toleratedFailures?: ToleratedFailure[] }) => {
+            const t = x.toleratedFailures?.[0];
+            return x.failedStep ? `step ${x.failedStep.index}: ${failureLine(x.failedStep.parsedError)}` : t ? `step ${t.step} (tolerated): ${t.summary}` : "none";
+          };
+          ui.warn(`Failing step differs: draft ${f(data)}, published ${f(c.published)}.`);
         }
         if (c.differences.length > 0) {
           ui.table(["Output", "Draft", "Published"], c.differences.map((d) => [d.output, JSON.stringify(d.draft), JSON.stringify(d.published)]));

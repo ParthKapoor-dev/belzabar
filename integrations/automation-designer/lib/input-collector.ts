@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "fs";
 import { readFile } from "fs/promises";
 import { basename } from "path";
-import { prompts, getOutputMode, CliError } from "@belzabar/core";
+import { prompts, getOutputMode, CliError, levenshtein } from "@belzabar/core";
 import type { MethodField } from "./types/common";
 
 /**
@@ -125,6 +125,25 @@ export function applyInputPairs(inputs: MethodField[], given: Record<string, unk
   return values;
 }
 
+/**
+ * Refuse (INVALID_INPUT) values for inputs the method does not have: dropped without a word, a
+ * misspelt name let the run pass with that input unset. `from` names the source.
+ */
+export function assertKnownInputs(inputs: MethodField[], given: Record<string, unknown>, from: string, details: Record<string, unknown> = {}): void {
+  const known = inputs.map((i) => i.code);
+  const unknown = Object.keys(given).filter((k) => !known.includes(k));
+  if (unknown.length === 0) return;
+  const named = unknown.map((k) => {
+    const low = k.toLowerCase();
+    const near = known.find((c) => c.toLowerCase() === low) ?? known.find((c) => c.length > 2 && levenshtein(low, c.toLowerCase()) <= 2);
+    return near ? `'${k}' (did you mean '${near}'?)` : `'${k}'`;
+  });
+  throw new CliError(`${from}: the method has no input ${named.join(", ")}. Inputs: ${known.join(", ") || "(none)"}.`, {
+    code: "INVALID_INPUT",
+    details: { ...details, unknown, inputs: known },
+  });
+}
+
 /** The local files among run values (FILE inputs given `@path`), and the other values. */
 export function splitLocalFiles(values: Record<string, unknown>): { files: Array<[string, LocalFileInput]>; rest: Record<string, unknown> } {
   const files: Array<[string, LocalFileInput]> = [];
@@ -138,8 +157,8 @@ export function splitLocalFiles(values: Record<string, unknown>): { files: Array
 
 /**
  * Apply `--input k=v` pairs (typed by the method's input types) on top of `values`, keep only
- * the method's inputs, and fail MISSING_INPUT when a required one is absent (`from` names the
- * source in the message).
+ * the method's inputs, and fail INVALID_INPUT for one the method does not have or MISSING_INPUT
+ * when a required one is absent (`from` names the source in the message).
  */
 export function resolveInputValues(
   inputs: MethodField[],
@@ -148,6 +167,7 @@ export function resolveInputValues(
   from: string,
   details: Record<string, unknown> = {},
 ): Record<string, unknown> {
+  assertKnownInputs(inputs, given, from, details);
   const values = applyInputPairs(inputs, given, pairs);
   const collected: Record<string, unknown> = {};
   const missing: string[] = [];

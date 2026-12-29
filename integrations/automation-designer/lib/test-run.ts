@@ -15,6 +15,7 @@ import { ServiceHydrator } from "./hydrator";
 import { executionError } from "./exec-error";
 import { splitLocalFiles } from "./input-collector";
 import { buildV1TestPayload, stepAutomationId, v1TestFormData } from "./payload-builder";
+import { sqlDatabaseMessage } from "./sql/result";
 import type { HydratedMethod, ParsedStep, StepInput } from "./types/common";
 import type { V1RawMethodResponse } from "./types/v1-wire";
 
@@ -70,6 +71,13 @@ export interface FailedStep {
   hint?: string;
 }
 
+/** A failure on one line. "Database Error" says nothing by itself: the database's own message goes with it. */
+export function failureLine(e: ParsedError): string {
+  const cause = e.type === "DB" ? sqlDatabaseMessage(e.detail).split("\n")[0]!.trim() : "";
+  if (!cause) return e.summary;
+  return `${e.summary}: ${cause.length > 300 ? `${cause.slice(0, 300)}…` : cause}`;
+}
+
 const GENERIC_FAILURE = /something went wrong|failed to execute automation/i;
 
 /**
@@ -121,8 +129,10 @@ export interface TestRun {
   outputs: Record<string, unknown>;
   /** Declared type of each method output, by code. */
   outputTypes: Record<string, string>;
-  /** The step that ended a failed run; on a run that succeeded, its first tolerated failure. */
+  /** The step that ended a failed run; null when the run succeeded. */
   failedStep: FailedStep | null;
+  /** What --compare-published compares: the failed step, else (on a run that succeeded) the first tolerated failure. */
+  failurePoint: { step: number; summary: string } | null;
   /** The steps that failed without ending the run. */
   toleratedFailures: ToleratedFailure[];
   /** Why the run failed, as the run itself reports it. */
@@ -346,7 +356,7 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
     .filter((i) => !(execStatus?.failed && (i === failedIdx || failures[i]!.message === UNEVALUATED)))
     .map((i) => {
       const { step, description } = stepFor(services[i]!, i);
-      return { step, description, summary: ErrorParser.parse(failures[i]).summary };
+      return { step, description, summary: failureLine(ErrorParser.parse(failures[i])) };
     });
 
   const trace: ServiceTraceRow[] = services.map((svc, idx) => {
@@ -359,7 +369,7 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
       status: stepStatus(svc, failures[idx]!, meta.hit),
       totalTime: msText(timeMs),
       timeMs,
-      errorSummary: failures[idx] ? ErrorParser.parse(failures[idx]).summary : undefined,
+      errorSummary: failures[idx] ? failureLine(ErrorParser.parse(failures[idx])) : undefined,
     };
     if (meta.hit?.repeatStepExecution) row.loop = true;
     if (meta.hit?.runAsync) row.async = true;
@@ -409,7 +419,8 @@ export async function runInlineTest(hydrated: HydratedMethod, values: Record<str
     parsedOutput: parseOutput(output),
     outputs: outputsMap(result),
     outputTypes: Object.fromEntries(hydrated.outputs.map((o) => [o.code, String(o.type ?? "")])),
-    failedStep,
+    failedStep: success ? null : failedStep,
+    failurePoint: failedStep && { step: failedStep.index, summary: failedStep.parsedError.summary },
     toleratedFailures,
     failure: !success && execStatus?.message ? ErrorParser.parse(execStatus) : null,
     literalInputs,

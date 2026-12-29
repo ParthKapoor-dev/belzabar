@@ -163,7 +163,8 @@ sync). export exports every stored input and flags, in data.warnings and a
 warning: unknown-input (an input the method no longer declares; not run) and
 duplicate-input (the case stores the input more than once, so `list` counts
 more inputs; the file keeps the row holding a value, `dropped` lists the
-others, and run-suite --wait runs that value with a warning). An update or
+others, and run-suite --wait runs that value with a warning). run-suite --wait
+runs a case with an unknown-input without it and warns (also on its row). An update or
 sync rewrites such a case with one row per input.
 
 A soft-deleted method's suite is not run and its cases are not written:

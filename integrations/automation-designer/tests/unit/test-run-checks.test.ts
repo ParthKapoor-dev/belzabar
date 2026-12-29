@@ -66,6 +66,23 @@ describe("--cases: a key the table does not read (D1)", () => {
   });
 });
 
+describe("an input the method does not have", () => {
+  // a misspelt name was dropped, so the run passed with the input it meant left unset
+  const typo = { name: "World", nmae: "x", zzz: 1 };
+  test.each([
+    ["--cases", [{ name: "a", inputs: { name: "World" } }, { name: "b", inputs: typo }], "Case 'b': "],
+    ["--case", { name: "a", inputs: typo, assertions: [] }, "in.json: "],
+    ["--inputs", typo, "in.json: "],
+  ])("%s refuses it before anything runs", async (flag, content, from) => {
+    wire([hi()]);
+    const r = await run([flag, file("in.json", content), "--yes"]);
+    expect(r.envelope?.error?.code).toBe("INVALID_INPUT");
+    expect(r.envelope?.error?.message).toContain(`${from}the method has no input 'nmae' (did you mean 'name'?), 'zzz'. Inputs: name`);
+    expect(r.envelope?.error?.details).toMatchObject({ unknown: ["nmae", "zzz"] });
+    expect(posts()).toBe(0);
+  });
+});
+
 describe("a case that checks nothing (D8)", () => {
   test("--cases, --case and run-suite pass it with a warning and say so", async () => {
     wire([hi()]);
@@ -178,6 +195,23 @@ describe("a step whose input's #{…} fails (D7, literal text)", () => {
   });
 });
 
+describe("a tolerated failure in a run that succeeded", () => {
+  const DB = JSON.stringify({ result: { message: "Unexpected error", databaseError: 'org.springframework.jdbc.BadSqlGrammarException: bad SQL grammar [SELECT x]; nested exception is org.postgresql.util.PSQLException: ERROR: column "x" does not exist\n  Position: 8' } });
+  test("no failedStep; toleratedFailures and the trace carry the database's own message", async () => {
+    const r0 = hi();
+    r0.services[0].executionStatus = { executed: false, failed: true, statusCode: 500, stepIndex: 1, message: DB };
+    wire([r0]);
+    const r = await run(["--input", "name=x"]);
+    expect(r.envelope?.ok).toBe(true);
+    const d = r.envelope?.data as any;
+    const summary = 'Database Error: column "x" does not exist';
+    expect([d.failedStep, d.toleratedFailures[0].summary, d.trace[0].errorSummary]).toEqual([null, summary, summary]);
+    // a case that misses its expectation is not blamed on the tolerated step
+    const table = await run(["--cases", file("c.json", [{ name: "a", inputs: { name: "x" }, expect: ["greetingOut=no"] }]), "--yes"]);
+    expect((table.envelope?.data as any).cases[0]).toMatchObject({ pass: false, failedStep: null });
+  });
+});
+
 describe("a tolerated failure before the refusal", () => {
   const TOLERATED = "tolerated one";
   const REFUSAL = JSON.stringify({ result: { message: "Unexpected error", status: 400, databaseError: "org.postgresql.util.PSQLException: ERROR: division by zero" } });
@@ -196,7 +230,7 @@ describe("a tolerated failure before the refusal", () => {
     for (const first of [TOLERATED, REFUSAL]) {
       wire([answer(first)], twoSteps);
       const r = await run(["--input", "name=x"]);
-      expect(r.envelope?.error?.message).toStartWith("The method execution FAILED at step 2 (HTTP 400): Database Error. Tolerated before it: step 1 (");
+      expect(r.envelope?.error?.message).toStartWith("The method execution FAILED at step 2 (HTTP 400): Database Error: division by zero. Tolerated before it: step 1 (");
       expect(r.envelope?.data).toMatchObject({ failedStep: { index: 2, statusCode: 400 }, toleratedFailures: [{ step: 1, description: "build greeting" }] });
     }
   });

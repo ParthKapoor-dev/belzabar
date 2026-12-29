@@ -32,6 +32,8 @@ Arguments:
 Flags:
   --inputs <FILE|JSON>  Input values: a JSON file, or an inline JSON object
                         ('{"name":"World"}'), as `ad run` takes its payload.
+                        An input the method does not have is INVALID_INPUT here,
+                        in --case and in --cases, before anything runs.
   --input <KEY=VALUE>   One input value (repeatable), applied on top of --inputs
                         or --case. Typed by the method's input type (non-text
                         types parse as JSON). An unknown key is INVALID_INPUT.
@@ -145,6 +147,8 @@ Notes:
     step's own message. The step is the one that ended the run; a step that
     failed before it without ending the run (exit on failure off) is in
     data.toleratedFailures [{step, description, summary}] and in the message.
+    A run that succeeded has failedStep null; what it tolerated is there too.
+    A database step's failure reads "Database Error: <the database's message>".
   - A step's `exitIf` (conditional exit) ends the run as a SUCCESS with HTTP
     200, whatever its code: the platform does not answer that code. The
     response says which condition was true, so data.exitedAt {step,
@@ -169,15 +173,15 @@ Notes:
     {draftUuid, publishedUuid, order ["draft","published"], identical,
     mismatches[] (status, statusCode, failedStep, outputs), differences[],
     outputsCompared, ignored?{paths, order}, draft{status, statusCode, timing},
-    published{status, statusCode, outputs, failedStep, trace, timing,
-    expectations?}}, literalInputs?, exitedAt?, toleratedFailures?,
+    published{status, statusCode, outputs, failedStep, toleratedFailures?,
+    trace, timing, expectations?}}, literalInputs?, exitedAt?, toleratedFailures?,
     repeat?.
   - With --cases, data is {uuid, ranVersion, publishedUuid?, cases[{name,
     pass, status (SUCCESS, FAILED or ERROR), statusCode, outputs, failedStep,
     expectations[], error?{code, message, tool?}, retried?, noChecks?, literalInputs?, exitedAt?,
     toleratedFailures?, trace?, timing?,
     compare?{identical, mismatches[], differences[], outputsCompared,
-    published{status, statusCode, outputs, failedStep, trace?, timing?,
+    published{status, statusCode, outputs, failedStep, toleratedFailures?, trace?, timing?,
     error?}}}], summary{total, passed, failed, toolErrors, noChecks?, identical?,
     different?}}. failed counts every case that did not pass, toolErrors
     included. A case whose run throws (compile error) is status ERROR; the

@@ -15,7 +15,7 @@
 import { evaluateExpectations, expectationFromAssertion, isStructured, legacyAssertionProblem, type Expectation, type ExpectationResult } from "./expect";
 import { runnableInputs } from "./case-file";
 import { checkExpectedFailure, errorOutcome, runOutcome, type ExpectedFailureResult } from "./expected-failure";
-import type { SuiteSnapshot } from "./suite";
+import { checkCaseContract, type SuiteSnapshot } from "./suite";
 import { runInlineTest, type ExitedAt, type FailedStep, type ToleratedFailure } from "../test-run";
 import type { HydratedMethod } from "../types/common";
 
@@ -39,7 +39,7 @@ interface CaseRunResult {
   unevaluated: string[];
   /** The case holds no assertion and expects no refusal: its PASS only says the run succeeded. */
   noChecks?: true;
-  /** Stored assertions the server cannot evaluate either (the old `neq` / infix `contains`). */
+  /** Stored assertions the server cannot evaluate either (the old `neq` / infix `contains`); stored inputs not run as they stand. */
   warnings?: string[];
   failedStep?: FailedStep | null;
   /** The steps that failed without ending the run; absent when none did. */
@@ -76,6 +76,9 @@ export async function runSuiteCases(method: HydratedMethod, suite: SuiteSnapshot
     }
     for (const d of c.duplicates ?? []) {
       warnings.push(`input '${d.key}' is stored ${d.dropped.length + 1} times: run with ${JSON.stringify(d.kept)}, the row holding a value (also stored: ${d.dropped.map((v) => JSON.stringify(v)).join(", ")})`);
+    }
+    for (const p of checkCaseContract(c.file, method)) {
+      if (p.kind === "unknown-input") warnings.push(`input '${p.key}' is not run: the method has no such input (misspelt, or dropped since)`);
     }
     const expect = c.file.expect;
     const noChecks = c.file.assertions.length === 0 && !expect;

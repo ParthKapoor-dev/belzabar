@@ -7,7 +7,7 @@ import { readFile } from "fs/promises";
 import { CliError, levenshtein } from "@belzabar/core";
 import { resolveInputValues } from "../input-collector";
 import { compareRuns, type CompareOptions, type RunComparison } from "../compare-run";
-import { runInlineTest, type ExitedAt, type FailedStep, type LiteralInput, type RunTiming, type ServiceTraceRow, type ToleratedFailure, type TestRun } from "../test-run";
+import { failureLine, runInlineTest, type ExitedAt, type FailedStep, type LiteralInput, type RunTiming, type ServiceTraceRow, type ToleratedFailure, type TestRun } from "../test-run";
 import type { HydratedMethod } from "../types/common";
 import { evaluateExpectations, parseExpectation, type Expectation, type ExpectationResult } from "./expect";
 
@@ -51,6 +51,7 @@ interface PublishedSide {
   statusCode?: number | null;
   outputs?: Record<string, unknown>;
   failedStep?: FailedStep | null;
+  toleratedFailures?: ToleratedFailure[];
   trace?: ServiceTraceRow[];
   timing?: RunTiming;
   error?: { code: string; message: string; tool?: true };
@@ -257,6 +258,7 @@ async function compareCase(draft: Attempt, published: HydratedMethod, inputs: Re
     return { identical: false, mismatches: ["status"], differences: [], outputsCompared: false, published: { status: "ERROR", error: pub.error } };
   }
   const side: PublishedSide = { status: pub.run.status, statusCode: pub.run.statusCode, outputs: pub.run.outputs, failedStep: pub.run.failedStep };
+  if (pub.run.toleratedFailures.length > 0) side.toleratedFailures = pub.run.toleratedFailures;
   if (opts.trace) {
     side.trace = pub.run.trace;
     side.timing = pub.run.timing;
@@ -268,7 +270,7 @@ async function compareCase(draft: Attempt, published: HydratedMethod, inputs: Re
 /** One-cell reason a case failed (human table). */
 export function caseFailure(r: CaseResult): string {
   if (r.error) return `${r.error.code}: ${r.error.message}`;
-  if (r.failedStep) return `step ${r.failedStep.index}: ${r.failedStep.parsedError.summary}`;
+  if (r.failedStep) return `step ${r.failedStep.index}: ${failureLine(r.failedStep.parsedError)}`;
   const bad = r.expectations.filter((e) => !e.pass);
   return bad.map((e) => `${e.expectation} (${e.reason})`).join("; ");
 }
