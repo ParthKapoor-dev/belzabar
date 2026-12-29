@@ -2,6 +2,7 @@
 // (advance-mode SpEL `#{out} op literal`, api-endpoints.md §8.5).
 import { describe, expect, test } from "bun:test";
 import {
+  assertOp,
   assertionExpression,
   assertionFromExpectation,
   assertionFromWire,
@@ -253,4 +254,9 @@ describe("does not contain; list and {} equality", () => {
       expect(() => assertionFromExpectation(parseExpectation(bad))).toThrow(expect.objectContaining({ code: "INVALID_ASSERTION", message: expect.stringContaining(why) }));
     }
   });
+});
+
+test("an op named like an Object.prototype member is unknown", () => {
+  expect(assertOp("ne")).toBe("neq");
+  for (const op of ["constructor", "toString"]) expect(assertOp(op)).toBeNull();
 });

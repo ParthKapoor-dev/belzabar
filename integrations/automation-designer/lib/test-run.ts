@@ -5,7 +5,7 @@
 // The body is the method as fetched (test-before-save), so the same function
 // runs a DRAFT and its PUBLISHED copy with identical inputs.
 
-import { CliError, isObj, readJsonOrNull } from "@belzabar/core";
+import { CliError, isObj, own, readJsonOrNull } from "@belzabar/core";
 import { testMethodMultipart } from "./api/v1";
 import { decodeBase64Strict } from "./base64";
 import { exactNumbers } from "./decimal";
@@ -233,7 +233,7 @@ function toMs(et: unknown): number | null {
   if (!et || typeof et !== "object") return null;
   const { time, unit } = et as { time?: unknown; unit?: unknown };
   if (typeof time !== "number" || !Number.isFinite(time)) return null;
-  return time * (UNIT_MS[typeof unit === "string" ? unit : "milliseconds"] ?? 1);
+  return time * (own(UNIT_MS, typeof unit === "string" ? unit : "milliseconds") ?? 1);
 }
 
 /**

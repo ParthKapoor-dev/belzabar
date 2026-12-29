@@ -25,7 +25,7 @@
 // ERROR on the server: they read back as raw expressions with a warning.
 // `lhs` is an output, optionally with a path (`out[0].col`) and `.size()`.
 
-import { CliError } from "@belzabar/core";
+import { CliError, own } from "@belzabar/core";
 import { compareDecimals, exactNumbers } from "../decimal";
 
 type ExpectOp = "eq" | "neq" | "contains" | "notContains" | "gt" | "lt" | "ge" | "le";
@@ -322,7 +322,7 @@ export function isStructured(a: CaseAssertion): a is StructuredAssertion {
 /** A case-file op (`eq`, `neq` or `ne`, `gt`, `lt`, `contains`, `notContains`), or null when unknown. */
 export function assertOp(op: unknown): AssertOp | null {
   const s = String(op);
-  return (ASSERT_OPS as readonly string[]).includes(s) ? (s as AssertOp) : (OP_ALIASES[s] ?? null);
+  return (ASSERT_OPS as readonly string[]).includes(s) ? (s as AssertOp) : (own(OP_ALIASES, s) ?? null);
 }
 
 // A left-hand side the server's SpEL takes as written: identifiers, [n] indexes, an optional .size().
