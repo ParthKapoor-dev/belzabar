@@ -147,6 +147,7 @@ async function fetchOnce(
   timeoutMs: number,
   label: string,
   method: string,
+  ownLimit: boolean,
 ): Promise<Response> {
   const controller = new AbortController();
   const callerSignal = init.signal ?? undefined;
@@ -179,9 +180,9 @@ async function fetchOnce(
     return timeoutMs > 0 ? withBodyDeadline(res, timeoutMs, controller, () => bodyTimeoutError(timeoutMs, label, method)) : res;
   } catch (err) {
     stop();
-    if (timedOut) throw timeoutError(timeoutMs, label, method);
+    if (timedOut) throw timeoutError(timeoutMs, label, method, ownLimit);
     // The runtime gave up by itself (not our timer, not the caller): still a timeout, never "aborted".
-    if ((err as { name?: unknown } | null)?.name === "TimeoutError" && !callerSignal?.aborted) throw timeoutError(Date.now() - started, label, method);
+    if ((err as { name?: unknown } | null)?.name === "TimeoutError" && !callerSignal?.aborted) throw timeoutError(Date.now() - started, label, method, true);
     throw err;
   } finally {
     stopSlow();
@@ -309,7 +310,7 @@ async function requestOnce(url: string, init: HttpInit): Promise<Response> {
 
   let response: Response;
   try {
-    response = await fetchOnce(prepared.url, prepared.init, timeoutMs, label, method);
+    response = await fetchOnce(prepared.url, prepared.init, timeoutMs, label, method, t !== undefined);
   } catch (err) {
     // CliError here = HTTP_TIMEOUT: not retried here (httpRequest re-sends a read once; a non-GET may still be running server-side).
     if (err instanceof CliError) throw err;
@@ -328,7 +329,7 @@ async function requestOnce(url: string, init: HttpInit): Promise<Response> {
     }
     vlog(`${label} FAILED on pinned IP — evicting and retrying by hostname`, { error: redactString(String(err)) });
     try {
-      response = await fetchOnce(url, rest, timeoutMs, `${label} (hostname retry)`, method);
+      response = await fetchOnce(url, rest, timeoutMs, `${label} (hostname retry)`, method, t !== undefined);
     } catch (err2) {
       if (err2 instanceof CliError) throw err2;
       if (isAbortError(err2)) throw new CliError(`Request aborted: ${label}`, { code: "HTTP_ABORTED" });
@@ -350,15 +351,17 @@ export const WARMING_UP_HINT =
 /**
  * HTTP_TIMEOUT. For a non-GET the server received the request and may still
  * finish it (commit a draft test's SQL, publish, save): say so, and flag it in
- * details so nothing retries it blindly.
+ * details so nothing retries it blindly. `ownLimit`: the call set its own limit, which the
+ * env variables do not change, so they are not suggested.
  */
-function timeoutError(timeoutMs: number, label: string, method: string): CliError {
+function timeoutError(timeoutMs: number, label: string, method: string, ownLimit: boolean): CliError {
   const secs = Math.round(timeoutMs / 1000);
   const mayHaveCompleted = !isReadMethod(method);
+  const raise = (name: string) => (ownLimit ? "" : ` (raise the limit with ${name})`);
   const message = mayHaveCompleted
     ? `Request timed out after ${secs}s: ${label}. The operation may still complete on the server — ` +
-      `check its result before retrying (raise the limit with WI_IMPL_HTTP_WRITE_TIMEOUT_MS).`
-    : `Request timed out after ${secs}s: ${label} (raise the limit with WI_IMPL_HTTP_TIMEOUT_MS). ${WARMING_UP_HINT}`;
+      `check its result before retrying${raise("WI_IMPL_HTTP_WRITE_TIMEOUT_MS")}.`
+    : `Request timed out after ${secs}s: ${label}${raise("WI_IMPL_HTTP_TIMEOUT_MS")}. ${WARMING_UP_HINT}`;
   return new CliError(message, {
     code: "HTTP_TIMEOUT",
     details: { timeoutMs, method, mayHaveCompleted, retryable: !mayHaveCompleted },

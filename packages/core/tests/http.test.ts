@@ -93,6 +93,7 @@ describe("transport", () => {
     expect(err.message).not.toContain("may still complete");
     // K17: the first reads after a stopped env comes back can time out
     expect(err.message).toContain("may still be warming up");
+    expect(err.message).not.toContain("raise the limit"); // the call set its own: the env variable would not change it
   });
 
   test("non-GET timeout: never retried, says it may still complete server-side", async () => {
