@@ -129,6 +129,12 @@ describe("anti-patterns and prose rules", () => {
     b.steps[0].inputs[0].value = "#{greeting} again";
     expect(rules(b)).toContain("AD-LINT-006");
     expect(rules(golden())).not.toContain("AD-LINT-006");
+    // a serial loop's accumulator is meant to; iterations of a parallel loop still race
+    const loop = { type: "LOOP_EXECUTION_ON_NUMBER", value: "3", executeParallel: false };
+    b.steps[0].properties.repeatStepExecution = loop;
+    expect(rules(b)).not.toContain("AD-LINT-006");
+    b.steps[0].properties.repeatStepExecution = { ...loop, executeParallel: true };
+    expect(rules(b)).toContain("AD-LINT-006");
   });
 
   test("AD-LINT-007: + on two numeric inputs without a cast", () => {

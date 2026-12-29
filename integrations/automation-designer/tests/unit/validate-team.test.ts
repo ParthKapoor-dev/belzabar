@@ -77,7 +77,41 @@ describe("AS1 (test_validate_as1.py)", () => {
   test("sync output + side-effect async is silent", () => expect(fires(good, "AS1")).toBe(false));
 });
 
-describe("LP1–LP6 (test_validate_lp.py)", () => {
+describe("AD-REF-002 on a loop accumulator", () => {
+  const VAR = { key: "acc", name: "acc", type: "TEXT" };
+  const method = (value: string, { variable = VAR, loop = {}, before = [] }: { variable?: M; loop?: unknown; before?: unknown[] } = {}): M => ({
+    name: "Accumulate", inputs: [{ key: "items", name: "items", type: "JSON" }], outputs: [], variables: [variable],
+    steps: [
+      ...before,
+      {
+        serviceName: "Helpers.Legacy", methodName: "echo",
+        properties: { type: "EXISTING_SERVICE", ...(loop ? { repeatStepExecution: { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{items}", ...(loop as M) } } : {}) },
+        inputs: [{ key: "Input", value, type: "STRING" }],
+        outputs: [{ key: "response", name: "r", fieldCode: "r", inputReference: { reference: "acc" } }],
+      },
+    ],
+  });
+  const ref2 = (m: M) => warns(m, "AD-REF-002").map((w) => w.message);
+
+  test("silent when the variable starts with a value (an empty default too), the read handles null, or null itself is passed on", () => {
+    for (const d of ["", "-"]) expect(ref2(method("#{acc}#{items.element}", { variable: { ...VAR, defaultValue: d } }))).toEqual([]);
+    for (const v of ["#{acc == null ? '' : acc}x", "#{(acc != null ? acc : '') + items.element}", "#{acc ?: ''}x", "#{null eq acc ? '' : acc}x", "#{acc}"]) expect(ref2(method(v))).toEqual([]);
+  });
+  test("an unguarded read of a variable without a default names the first iteration's null", () => {
+    const [m] = ref2(method("#{acc}#{items.element}"));
+    expect(m).toContain("the first iteration reads null");
+    expect(ref2(method("#{acc}x", { variable: { ...VAR, defaultValue: null } })).length).toBe(1);
+  });
+  test("still flagged: no loop, a parallel loop, and a name only a later step writes", () => {
+    const old = "only written by this or a later step";
+    expect(ref2(method("#{acc == null ? '' : acc}x", { loop: null }))[0]).toContain(old);
+    expect(ref2(method("#{acc == null ? '' : acc}x", { loop: { executeParallel: true } }))[0]).toContain(old);
+    const reader = { serviceName: "Helpers.Legacy", methodName: "echo", properties: { type: "EXISTING_SERVICE", repeatStepExecution: { type: "LOOP_EXECUTION_ON_NUMBER", value: "2" } }, inputs: [{ key: "Input", value: "#{acc ?: ''}", type: "STRING" }], outputs: [{ key: "response", name: "q", fieldCode: "q" }] };
+    expect(ref2(method("x", { before: [reader] }))[0]).toContain(old);
+  });
+});
+
+describe("LP1–LP7 (test_validate_lp.py)", () => {
   const method = (rse: unknown, { counterVar = true, valueInput = true } = {}): M => ({
     name: "LoopCase",
     inputs: valueInput ? [{ key: "items", name: "items", type: "JSON", description: "array", defaultValue: "[]" }] : [],
@@ -105,6 +139,33 @@ describe("LP1–LP6 (test_validate_lp.py)", () => {
     const m = method({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{items}", loopVariable: "x" });
     expect(warns(m, "LP5").length).toBe(1);
     expect(errs(m, "LP5")).toEqual([]);
+  });
+  // Live (test and execute routes): the platform looks the text up as a name, never evaluates it.
+  const LP7_BAD: Array<[string, Record<string, unknown>, string]> = [
+    ["times with a call", { type: "LOOP_EXECUTION_ON_NUMBER", value: "#{items.size()}" }, "value"],
+    ["times with spaces in the braces", { type: "LOOP_EXECUTION_ON_NUMBER", value: "#{ items }" }, "value"],
+    ["times with text around the name", { type: "LOOP_EXECUTION_ON_NUMBER", value: "1#{items}" }, "value"],
+    ["each over a path", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{items.rows}" }, "value"],
+    ["each over an elvis", { type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{idx ?: items}" }, "value"],
+    ["range to", { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "0", rangeEndExclusive: "#{items.size()}" }, "rangeEndExclusive"],
+    ["range from", { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "#{idx - 1}", rangeEndExclusive: "3" }, "rangeStartInclusive"],
+  ];
+  for (const [label, rse, key] of LP7_BAD) {
+    test(`LP7 ${label} is an error`, () => {
+      const found = lp(method(rse));
+      expect(found.map((x) => [x.rule, x.severity, x.path])).toEqual([["LP7", "error", `steps[0].properties.repeatStepExecution.${key}`]]);
+    });
+  }
+  test("LP7 by with an expression is a warning; plain names and numbers are clean", () => {
+    const range = { type: "LOOP_EXECUTION_ON_RANGE", rangeStartInclusive: "0", rangeEndExclusive: "3" };
+    expect(warns(method({ ...range, incrementalCount: "#{idx + 1}" }), "LP7").length).toBe(1);
+    expect(lp(method({ ...range, incrementalCount: "#{idx}" }))).toEqual([]);
+    expect(lp(method({ type: "LOOP_EXECUTION_ON_NUMBER", value: "#{idx}" }))).toEqual([]);
+  });
+  test("LP7 leaves a while loop's expression alone, and a malformed block to the SpEL rules", () => {
+    expect(lp(method({ type: "LOOP_EXECUTION_ON_CONDITION", value: "#{items.size()} eq 3" }))).toEqual([]);
+    const m = method({ type: "LOOP_EXECUTION_ON_NUMBER", value: "#{items" });
+    expect([fires(m, "AD-SPEL-001"), firesAny(m, "LP7")]).toEqual([true, false]);
   });
   test("LP6 unresolved loop value is a warning", () => {
     const m = method({ type: "LOOP_EXECUTION_ON_INPUT_OUTPUT", value: "#{doesNotExist}" }, { valueInput: false });

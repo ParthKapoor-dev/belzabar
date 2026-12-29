@@ -72,7 +72,8 @@ Arguments:
                         STEP (compact; the same format `ad create` takes):
                           service "Svc/method" | code "<js>" | sql "<SQL>"
                           codeFile / sqlFile   path, relative to FILE
-                          inputs {"key": value, "body.nested": value}  (null removes;
+                          inputs {"key": value, "body.nested": value}  (null removes
+                            the input, on an existing step; "#{null}" passes null;
                             a value on an ARRAY input such as body.queryParams
                             drops the value-less child placeholder older steps
                             keep, as the AD screen does: kept, every run fails)
@@ -91,6 +92,17 @@ Arguments:
                             an HTTP error, fail the step and use `exit`)
                           loop {over:"#{list}"} | {times:n} | {while:"<SpEL>"} |
                                {from,to,by} (+counter, parallel, threads) | null
+                            `to` is inclusive (0 to 3 runs 4 times). Inside
+                            over:"#{rows}" the item is #{rows.element}, a column
+                            #{rows.element.col}. over, times, from and to take a
+                            number or exactly one plain #{name}, never an
+                            expression: "#{rows.size()}" or "#{obj.items}"
+                            skips the step silently (from / to: counts as 0);
+                            LP7 refuses it. Bind the count or list to an output
+                            first (rowsImpacted, or an echo of
+                            "#{rows.size()}"). while runs UNTIL its expression
+                            is true, at least once. More: `wi-impl ad create
+                            --help`.
                           account <id|nickname> (db_service; may be omitted
                             only when the service has exactly one account on
                             the env — otherwise AD_OVERLAY_INVALID lists them

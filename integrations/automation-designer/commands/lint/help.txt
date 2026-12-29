@@ -30,7 +30,9 @@ Rules:
   Q1 (bare ? jsonb operator; write ??), Q5 (autoformat damage), AD-SQL-004 (#{} spliced
   into SQL; #{QUOTE.SQL:x} is the escaped form and is not flagged), SP1 (nested
   ternary), AD-SPEL-007 (a } inside a string in #{…}: the platform ends the
-  block there; write T(Character).toString(125)), CI1, AS1, ...
+  block there; write T(Character).toString(125)), LP7 (a loop list, count or
+  range bound that is an expression: only a number or a plain #{name} works),
+  CI1, AS1, ...
   Lint (advisory warnings, lib/validate/lint.ts):
     Q2           SELECT-list subquery runs once per row (not flagged without
                  an outer FROM, i.e. one row, nor inside EXISTS(…))
@@ -47,7 +49,8 @@ Rules:
     AD-LINT-003  SQL text built by replacePlaceholdersInText
     AD-LINT-004  input/variable key 'language'
     AD-LINT-005  more than 30 steps
-    AD-LINT-006  echo reads and writes the same variable
+    AD-LINT-006  echo reads and writes the same variable (not in a serial loop,
+                 where that is an accumulator)
     AD-LINT-007  '+' on two numeric inputs/variables (text concatenation)
     AD-LINT-008  variable encodingType BASE_64 (stripped on save)
     AD-LINT-009  FLOAT default with more than 6 significant digits

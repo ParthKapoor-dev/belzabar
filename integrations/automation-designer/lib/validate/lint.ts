@@ -45,7 +45,7 @@ export const LINT_RULES = {
   "AD-LINT-003": { description: "SQL text is built by a replacePlaceholdersInText step; use :param placeholders + body.queryParams" },
   "AD-LINT-004": { description: "Input/variable key 'language' collides with Helpers.Localization" },
   "AD-LINT-005": { description: "More than 30 steps: slow to load and review; split into sub-methods" },
-  "AD-LINT-006": { description: "Echo step reads #{v} and writes v (inputReference) in the same step" },
+  "AD-LINT-006": { description: "Echo step reads #{v} and writes v (inputReference) in the same step (not flagged in a serial loop: an accumulator)" },
   "AD-LINT-007": { description: "'+' between two numeric inputs/variables concatenates text ('8' + '3' = '83'); cast with T(java.lang.Integer).parseInt(…)" },
   "AD-LINT-008": { description: "Variable encodingType BASE_64 is silently stripped on save; encode at the step input" },
   "AD-LINT-009": { description: "FLOAT defaultValue has more than 6 significant digits; the platform truncates it" },
@@ -155,7 +155,10 @@ export function lintMethodV2(body: unknown, opts: LintOptions = {}): ValidationF
       quotedJsonParams(s, ref, at, jsonValued, report);
     }
 
-    if (kind === "SPEL_ECHO") {
+    // A serial loop's accumulator reads what its previous iteration wrote: intended (AD-LINT-006).
+    const rse = isObj(props.repeatStepExecution) ? props.repeatStepExecution : {};
+    const serialLoop = !!nonBlank(rse.type) && rse.executeParallel !== true;
+    if (kind === "SPEL_ECHO" && !serialLoop) {
       const value = firstInputValue(s);
       const writes = arr(s.outputs).map((o) => (isObj(o) && isObj(o.inputReference) ? nonBlank(o.inputReference.reference) : undefined)).filter(Boolean) as string[];
       if (value) {

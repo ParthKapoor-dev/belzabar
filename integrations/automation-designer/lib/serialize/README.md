@@ -75,7 +75,7 @@ Shared by `ops` and `ad create --spec`. Every key is optional except what the st
 | `outputs` | `["key"]`, `[{key, as, var, type, elementToRetrieve}]` or `{as: key}` |
 | `when` | Entry condition (SpEL); `null` clears |
 | `exit` / `exitIf` | `{onFailure, code, message}` / `{when, code, message}` |
-| `loop` | `{over}`, `{times}`, `{while}` or `{from, to, by}`, plus `counter`, `parallel`, `threads` |
+| `loop` | `{over}`, `{times}`, `{while}` or `{from, to, by}`, plus `counter`, `parallel`, `threads`. `to` is inclusive; only `while` is an expression (`LP7`) |
 | `description`, `async` | Step description (rich text: `<` / `>` outside HTML tags are stored as `&lt;` / `&gt;`, so `<name>` shows as typed), `runAsync` |
 
 - `codeFile` / `sqlFile` paths are relative to the spec or overlay file and are read by

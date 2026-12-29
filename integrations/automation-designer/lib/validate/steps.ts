@@ -268,6 +268,41 @@ function checkLoop(c: StepCtx): void {
   }
   const value = rse.value;
   if (typeof value === "string" && hasSpel(value)) reportSpelIssues(value, at("value"), "Loop value", c.ref, c.report);
+  checkLoopSource(c, type, rse, at);
+}
+
+/** What a loop's list, count or range bound may be: a number, or exactly one plain name. */
+const LOOP_NAME_RE = /^#\{\w+\}$/;
+
+/**
+ * LP7: the platform does not evaluate a loop's list, count or range bounds as
+ * SpEL: it looks up the text between `#{` and `}` as a name. Live, test and
+ * execute routes alike: `#{rows.size()}`, `#{n - 1}`, `#{obj.items}` and even
+ * `#{ rows }` find nothing, so an each / times loop is skipped with the run
+ * green, and a range bound counts as 0. Only a while loop's value is an expression.
+ */
+function checkLoopSource(c: StepCtx, type: string, rse: Record<string, unknown>, at: (k: string) => string): void {
+  const bad = (k: string, message: string, fix: string, severity?: "warn") =>
+    c.report({ rule: "LP7", ...(severity ? { severity } : {}), message, path: at(k), step: c.ref, fix, evidence: "live: only #{name} is looked up; the step is skipped (list, count) or the bound is 0 (range), run green" });
+  const text = (k: string): string | undefined => {
+    const v = rse[k];
+    return typeof v === "string" && hasSpel(v) && !LOOP_NAME_RE.test(v) && scanSpel(v).issues.length === 0 ? v : undefined;
+  };
+  const countFix = "Put the number in a step output or variable first (an echo step with Input \"#{rows.size()}\", or a SQL step's rowsImpacted) and use its plain name, #{count}.";
+  if (type === "LOOP_EXECUTION_ON_INPUT_OUTPUT") {
+    const v = text("value");
+    if (v) bad("value", `Loop list ${JSON.stringify(v)} is not evaluated: the platform only looks up a plain #{name}, so the step is silently skipped.`, "Return the list from an earlier step (SQL flatData[], custom code output of type ARRAY) and loop over its plain name, #{rows}; filter in that earlier step.");
+  } else if (type === "LOOP_EXECUTION_ON_NUMBER") {
+    const v = text("value");
+    if (v) bad("value", `Loop count ${JSON.stringify(v)} is not evaluated: the platform only looks up a plain #{name}, so the step is silently skipped.`, countFix);
+  } else if (type === "LOOP_EXECUTION_ON_RANGE") {
+    for (const [k, label] of [["rangeStartInclusive", "from"], ["rangeEndExclusive", "to"]] as const) {
+      const v = text(k);
+      if (v) bad(k, `Range loop "${label}" ${JSON.stringify(v)} is not evaluated: the platform only looks up a plain #{name}, and counts it as 0.`, countFix);
+    }
+    const by = text("incrementalCount");
+    if (by) bad("incrementalCount", `Range loop "by" ${JSON.stringify(by)} is not a plain #{name}; the platform does not evaluate expressions in a range loop.`, countFix, "warn");
+  }
 }
 
 // ── custom code ───────────────────────────────────────────────────────────

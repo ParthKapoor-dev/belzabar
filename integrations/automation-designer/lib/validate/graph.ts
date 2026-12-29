@@ -29,6 +29,8 @@ interface Sym {
   /** Names written only by step i or later. */
   laterOrOwn: Set<string>;
   own: Set<string>;
+  /** In a serial loop: the variables this step writes, which its next iterations read back (an accumulator). */
+  accumulators?: Map<string, { hasDefault: boolean }>;
 }
 
 export function checkGraph(body: Record<string, unknown>, report: Report): void {
@@ -100,6 +102,8 @@ export function checkGraph(body: Record<string, unknown>, report: Report): void 
     const at = (...rest: Array<string | number>) => jsonPath(["steps", i, ...rest]);
     const props = isObj(s.properties) ? s.properties : {};
     const sym = symbolsAt(i, base, outputsOf);
+    const loop = loopConfig(props);
+    if (loop && loop.executeParallel !== true) sym.accumulators = accumulatorsOf(s, variables);
 
     if (deadAfter !== null) {
       report({ rule: "AD-GRAPH-005", message: `Step ${i + 1} follows an unconditional exception.raise (step ${deadAfter + 1}) and can never run.`, path: jsonPath(["steps", i]), step: ref });
@@ -139,7 +143,6 @@ export function checkGraph(body: Record<string, unknown>, report: Report): void 
     }
 
     // Loops.
-    const loop = loopConfig(props);
     if (loop) {
       const counter = nonBlank(loop.counter);
       const cm = counter ? /^#\{([^}]+)\}$/.exec(counter) : null;
@@ -211,14 +214,36 @@ function symbolsAt(i: number, base: Set<string>, outputsOf: string[][]): Sym {
   return { before, laterOrOwn, own: new Set(outputsOf[i] ?? []) };
 }
 
+/** The declared variables a step's outputs write, and whether each starts with a value ("" counts, live). */
+function accumulatorsOf(s: Record<string, unknown>, variables: Record<string, unknown>[]): Map<string, { hasDefault: boolean }> {
+  const out = new Map<string, { hasDefault: boolean }>();
+  for (const o of arr(s.outputs)) {
+    const k = isObj(o) && isObj(o.inputReference) ? nonBlank(o.inputReference.reference) : undefined;
+    const v = k ? variables.find((x) => nonBlank(x.key) === k) : undefined;
+    if (k && v) out.set(k, { hasDefault: v.defaultValue !== null && v.defaultValue !== undefined });
+  }
+  return out;
+}
+
+/** True when a block handles a null `name`: `name == null`, `name != null`, `name ?: x`. */
+function guardsNull(body: string, name: string): boolean {
+  return new RegExp(String.raw`(?<![\w.#$])${name}\s*(?:(?:==|!=|\beq\b|\bne\b)\s*null\b|\?:)|\bnull\s*(?:==|!=|\beq\b|\bne\b)\s*${name}(?![\w.])`, "i").test(body);
+}
+
 function checkRefs(text: string, path: string, where: string, sym: Sym, undefinedRule: string, ref: StepRef, report: Report): void {
   if (!text.includes("#{")) return;
   const missing = new Set<string>();
   const later = new Set<string>();
+  const unset = new Set<string>();
   for (const b of scanSpel(text).blocks) {
     for (const root of spelRoots(b.body)) {
       if (sym.before.has(root) || isPlatformRoot(root)) continue;
-      if (sym.laterOrOwn.has(root)) later.add(root);
+      const acc = sym.accumulators?.get(root);
+      if (acc) {
+        // The whole value #{acc} passes null itself, which the callee sees as "not set yet" (live).
+        const whole = text.trim() === `#{${root}}`;
+        if (!acc.hasDefault && !whole && !guardsNull(b.body, root)) unset.add(root);
+      } else if (sym.laterOrOwn.has(root)) later.add(root);
       else missing.add(root);
     }
   }
@@ -230,6 +255,16 @@ function checkRefs(text: string, path: string, where: string, sym: Sym, undefine
       step: ref,
       fix: `Declare "${name}" (input/variable) or fix the name.`,
       evidence: undefinedRule === "CR1" ? "v2_entry_cond_undeclared: step skipped, run green" : "v2_spel_dangling_ref / v2_input_key_renamed_dangling",
+    });
+  }
+  for (const name of unset) {
+    report({
+      rule: "AD-REF-002",
+      message: `${where} reads the loop accumulator #{${name}}, a variable with no default: the first iteration reads null (as text: "null").`,
+      path,
+      step: ref,
+      fix: `Give "${name}" a default ("" works), write it in an earlier step, or guard it: #{${name} == null ? '' : ${name}}.`,
+      evidence: "live: the first iteration's text starts with \"null\"",
     });
   }
   for (const name of later) {

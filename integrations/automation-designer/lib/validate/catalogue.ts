@@ -89,11 +89,12 @@ export const RULES = {
   LP3: { severity: "error", layer: "L2", description: "Loop counter is not #{varName}" },
   LP4: { severity: "error", layer: "L2", description: "Loop counter variable not declared in variables[]" },
   LP5: { severity: "warn", layer: "L2", description: "Unrecognized loop field (silently ignored)" },
+  LP7: { severity: "error", layer: "L2", description: "Loop list, count or range bound is an expression (#{rows.size()}, #{obj.items}); only a number or a plain #{name} works: the step is silently skipped, a range bound counts as 0" },
   // ── L3 graph ───────────────────────────────────────────────────────────
   LP6: { severity: "warn", layer: "L3", description: "ON_INPUT_OUTPUT loop value reads a name that is not an input, variable or prior step output" },
   CR1: { severity: "error", layer: "L3", description: "Entry/exit condition reads an undefined name (the step is silently skipped)" },
   "AD-REF-001": { severity: "error", layer: "L3", description: "#{name} in a step input or code reads a name nothing defines (the literal propagates)" },
-  "AD-REF-002": { severity: "warn", layer: "L3", description: "#{name} is only written by this or a later step (the reader sees empty)" },
+  "AD-REF-002": { severity: "warn", layer: "L3", description: "#{name} is only written by this or a later step (the reader sees empty); a loop reading back the variable it writes is flagged only when its first iteration reads an unguarded null" },
   SV1: { severity: "error", layer: "L3", description: "Output inputReference targets an undeclared variable (the write is lost)" },
   VB1: { severity: "error", layer: "L3", description: "A variable-writing output has an empty name or fieldCode" },
   M3: { severity: "error", layer: "L3", description: "Method output is not written by any step output, variable or input (returns null)" },

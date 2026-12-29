@@ -40,6 +40,16 @@ Used by `ad validate`, `ad lint`, and the save / create / publish gate
   escaped splice); `AD-SCHEMA-003` skips an EXISTING_SERVICE step's io uuids (copied from the
   service definition, e.g. db_service's non-hex `…6a00e5g`); `CR1` / `AD-REF-001` know the
   engine's `serviceSuccess<n>_<i>` / `serviceFail<n>_<i>` step flags.
+- `LP7`: a loop's list, count and range bounds are looked up as one name, not evaluated (live, on
+  the test and execute routes): `#{rows.size()}`, `#{n - 1}`, `#{obj.items}`, `#{rows[0].ids}`
+  and `#{ rows }` find nothing, so an each / times loop is skipped with the run green and a range
+  bound counts as 0. A `while` value is an expression (the loop runs until it is true).
+  `rangeEndExclusive` is inclusive despite its name. `by` with an expression only warns: its
+  effect was not tried (it could loop forever).
+- `AD-REF-002` in a serial loop: a variable the step itself writes is an accumulator, readable from
+  the second iteration. It is reported only when the variable has no default (`""` counts as one)
+  and the read is inside a larger text or expression without a null check: the first iteration
+  then reads the text `null`. `AD-LINT-006` skips serial loops for the same reason.
 - A new finding outside the edited paths is marked: a reference rule (L3) as a result of the edit,
   any other as possible serializer drift.
 - `AD-SPEL-007`: the platform ends a `#{…}` block at the first `}`, even inside a string

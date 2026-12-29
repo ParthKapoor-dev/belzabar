@@ -32,7 +32,29 @@ Compact spec (wi-impl expands it to the full V2 body with UI defaults):
   when the service has exactly one account on the env — e.g. one env has
   several, and then AD_SPEC_INVALID lists them as id=nickname; see
   `wi-impl ad child-info db_service select` lists them), description,
-  language, async. `sql` alone picks db_service data.read/add/update/delete
+  language, async.
+  Input values: a new step has nothing to remove, so leave an unwanted input
+  out; null removes an input only in `ad save` (update-step), and a new step
+  refuses it. "#{null}" passes null.
+  Loops (every form checked live, `ad test` and `ad run` alike):
+    {"over": "#{rows}"}      once per item; the item is #{rows.element}, a
+                             column #{rows.element.col}
+    {"times": 3}             or "#{count}"
+    {"from": 1, "to": 3}     `to` is INCLUSIVE (1, 2, 3): 0 to 3 runs 4 times
+    {"while": "#{done} eq true"}  runs UNTIL the expression is true, and at
+                             least once: write the stop condition
+    over, times, from and to take a number or exactly one plain name,
+    "#{name}": an input, variable or earlier step output. They are not
+    evaluated: "#{rows.size()}", "#{n - 1}", "#{obj.items}", "#{ rows }" skip
+    the step silently (from / to: count as 0). LP7 refuses them. Put the
+    number in an output first (a SQL step's rowsImpacted, or an echo of
+    "#{rows.size()}"), and the list in its own output. Only `while` takes an
+    expression. `counter` counts from 0 in every form, in from/to too. `when`
+    cannot read the item (#{rows.element.col}): the step is skipped.
+    The step's output is the list of every iteration's value. To accumulate,
+    write a variable ("var") and read it in the next iteration; give it a
+    default ("" works), or the first iteration reads null.
+  `sql` alone picks db_service data.read/add/update/delete
   from the main verb, after any WITH CTEs (WITH … UPDATE is data.update). Service input/output keys, accounts and services are checked
   online against the callee contract (unknown ones are refused: the server
   would drop them). Contracts are cached 1 h, except a callee with no
