@@ -90,6 +90,16 @@ describe("pd show over the fake server", () => {
     expect(entry.writtenByHttp).toEqual([expect.objectContaining({ callIndex: 1, on: "error" })]);
   });
 
+  test("--http --fields inputs carries what --http-detail lists; it is opt-in", async () => {
+    const read = async (...flags: string[]) => (await run(show, [CHECK, ...flags, "--force"])).envelope!.data as any;
+    const { inputBindings } = (await read("--http-detail", "1")).httpDetail;
+    expect(inputBindings.length).toBeGreaterThan(0);
+    expect((await read("--http", "--fields", "label,adId,inputs")).http[0]).toEqual({
+      index: 1, label: real.httpRequests[0]!.label.trim(), adId: real.httpRequests[0]!.adId, inputs: inputBindings,
+    });
+    expect((await read("--http")).http[0]).not.toHaveProperty("inputs");
+  });
+
   test("--find total counts layout and code matches", async () => {
     const data = (await run(show, [CHECK, "--find", CALL_ID, "--force"])).envelope!.data as any;
     expect(data.find).toMatchObject({ total: 1, matches: [], code: [expect.objectContaining({ callId: CALL_ID })] });

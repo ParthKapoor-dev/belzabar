@@ -11,6 +11,7 @@ import {
   hostIdsOf,
   httpDetail,
   httpSummary,
+  inputsOf,
   variablesView,
   varDetail,
   type CodeMatch,
@@ -57,7 +58,7 @@ interface ShowArgs {
 // fields explicitly (full values), `--fields all` = every field.
 
 const VAR_FIELDS = ["name", "type", "initialValue", "from", "spec", "filterFn", "sideEffect"] as const;
-const HTTP_FIELDS = ["index", "label", "callId", "adId", "serviceUuid", "method", "triggers", "outputs", "errorOutputs", "inProgressVar", "eventMeta"] as const;
+const HTTP_FIELDS = ["index", "label", "callId", "adId", "serviceUuid", "method", "triggers", "inputs", "outputs", "errorOutputs", "inProgressVar", "eventMeta"] as const;
 const DEFAULT_VAR_FIELDS = ["name", "type", "initialValue"];
 const DEFAULT_DERIVED_FIELDS = ["name", "from", "sideEffect"];
 const DEFAULT_HTTP_FIELDS = ["index", "label", "callId", "adId", "triggers", "outputs", "errorOutputs"];
@@ -111,6 +112,8 @@ function httpRows(page: HydratedPage, fields: string[] | null): Row[] {
       serviceUuid: c.serviceUuid,
       method: c.method,
       triggers: c.triggers,
+      // Same names and bindings as --http-detail.
+      inputs: inputsOf(c),
       outputs: c.successMappings.map((m) => m.variable),
       // The variables its error handler writes (the error body lands there).
       errorOutputs: errorVariables(c),
@@ -749,6 +752,9 @@ const command: CommandModule<ShowArgs, ShowData> = {
 
     const cell = (v: unknown, max = 60) => (v === undefined ? "—" : Array.isArray(v) ? v.join(", ") || "—" : truncate(v, max));
 
+    const inputsCell = (v: unknown) =>
+      cell((v as HttpCallDetail["inputBindings"] | undefined)?.map((b) => `${b.fieldCode}=${truncate(b.bindingVariable.replace(/\s+/g, " ") || '""', 40)}`));
+
     // --vars (rows carry only the requested fields; see --fields)
     if (data.vars) {
       ui.section("User-Defined Variables");
@@ -775,7 +781,7 @@ const command: CommandModule<ShowArgs, ShowData> = {
         ui.text("None.");
       } else {
         const cols = [...new Set(data.http.flatMap((r) => Object.keys(r)))];
-        ui.table(cols, data.http.map((r) => cols.map((c) => cell(r[c], 40))));
+        ui.table(cols, data.http.map((r) => cols.map((c) => (c === "inputs" ? inputsCell(r[c]) : cell(r[c], 40)))));
       }
     }
 

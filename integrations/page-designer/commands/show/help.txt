@@ -46,8 +46,13 @@ Flags:
   --fields <a,b,…>    Pick the --vars / --http row fields (full values):
                       vars   name,type,initialValue,from,spec,filterFn,sideEffect
                       http   index,label,callId,adId,serviceUuid,method,
-                             triggers,outputs,errorOutputs,inProgressVar,
-                             eventMeta
+                             triggers,inputs,outputs,errorOutputs,
+                             inProgressVar,eventMeta
+                      inputs = [{fieldCode, bindingVariable}]: each input the
+                      call sends to its AD method and what it is bound to (the
+                      expression, else the fixed value), as in --http-detail.
+                      One call per page answers "which calls send input X to
+                      method Y": --http --fields label,adId,inputs
                       `--fields all` = every field.
   --find <text|id|component>
                       Search the page. Case-insensitive substring unless noted.
@@ -137,6 +142,7 @@ Examples:
   wi-impl pd show 48b75e11e166e6b19e5796d59a936228 --find "Save and Exit"
   wi-impl pd show 48b75e11e166e6b19e5796d59a936228 --find exp-layout-dialog --llm
   wi-impl pd show 48b75e11e166e6b19e5796d59a936228 --http
+  wi-impl pd show 48b75e11e166e6b19e5796d59a936228 --http --fields label,adId,inputs
   wi-impl pd show 48b75e11e166e6b19e5796d59a936228 --components
   wi-impl pd show 48b75e11e166e6b19e5796d59a936228 --var-detail showLoader
   wi-impl pd show 48b75e11e166e6b19e5796d59a936228 --http-detail 1

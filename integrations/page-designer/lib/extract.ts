@@ -128,6 +128,11 @@ export interface HttpCallDetail {
   eventMeta: Record<string, unknown> | null;
 }
 
+/** The inputs a call sends to its AD method: name, and the binding expression (else the fixed value). */
+export function inputsOf(c: PageHttpRequest): HttpCallDetail["inputBindings"] {
+  return c.inputBindings.map((b) => ({ fieldCode: b.fieldCode, bindingVariable: b.bindingVariable ?? String(b.value ?? "") }));
+}
+
 /** HTTP call by its 1-based index (the same `#n` every view shows), or null. */
 export function httpDetail(page: HydratedPage, index: number): HttpCallDetail | null {
   const c: PageHttpRequest | undefined = page.httpRequests.find((h) => h.index === index);
@@ -141,7 +146,7 @@ export function httpDetail(page: HydratedPage, index: number): HttpCallDetail | 
     url: c.url,
     triggers: c.triggers,
     triggerFilter: c.triggerFilter,
-    inputBindings: c.inputBindings.map((b) => ({ fieldCode: b.fieldCode, bindingVariable: b.bindingVariable ?? String(b.value ?? "") })),
+    inputBindings: inputsOf(c),
     successMappings: c.successMappings.map((m) => ({ variable: m.variable, expression: m.expression })),
     errorHandler: c.errorHandler,
     inProgressVar: c.inProgressVar,
