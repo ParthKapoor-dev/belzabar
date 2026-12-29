@@ -40,6 +40,8 @@ Used by `ad validate`, `ad lint`, and the save / create / publish gate
   escaped splice); `AD-SCHEMA-003` skips an EXISTING_SERVICE step's io uuids (copied from the
   service definition, e.g. db_service's non-hex `…6a00e5g`); `CR1` / `AD-REF-001` know the
   engine's `serviceSuccess<n>_<i>` / `serviceFail<n>_<i>` step flags.
+- A new finding outside the edited paths is marked: a reference rule (L3) as a result of the edit,
+  any other as possible serializer drift.
 - `AD-SPEL-007`: the platform ends a `#{…}` block at the first `}`, even inside a string
   literal (live: an input fails "Cannot find terminating '", a condition such as
   `#{v.matches('^\{.*\}$')}` is silently skipped). `spel.ts` still scans the block as the

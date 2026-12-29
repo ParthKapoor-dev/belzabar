@@ -149,6 +149,14 @@ describe("diff-aware", () => {
     const outside = validateMethodV2({ after, before: golden(), overlayPaths: ["description"] });
     expect(outside.errors[0]!.message).toContain("possible serializer drift");
   });
+
+  test("a broken reference outside the edited paths is a result of the edit, not drift", () => {
+    const step = (outputs: string[]) => ({ serviceName: "Helpers.Legacy", methodName: "echo", properties: { type: "EXISTING_SERVICE" }, inputs: [{ key: "Input", value: "x", type: "STRING" }], outputs: outputs.map((k) => ({ key: "response", name: k, fieldCode: k })) });
+    const body = (outputs: string[]) => ({ name: "Drop", inputs: [], variables: [], outputs: [{ key: "a", name: "a", type: "STRING" }], steps: [step(outputs)] }) as never;
+    const r = validateMethodV2({ after: body(["b"]), before: body(["a", "b"]), overlayPaths: ["steps[0]"] });
+    expect(r.errors.map((e) => e.rule)).toEqual(["M3"]);
+    expect(r.errors[0]!.message).toEndWith("(a result of this edit, elsewhere in the method)");
+  });
 });
 
 describe("calibration: 36 real acme-dev V2 bodies", () => {

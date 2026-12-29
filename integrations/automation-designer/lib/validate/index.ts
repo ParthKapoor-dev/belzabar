@@ -23,7 +23,8 @@
 // SQL / code body keeps its old findings pre-existing.
 // `strict` turns the remaining (new) warnings into errors; pre-existing
 // findings stay warnings. `overlayPaths` (the JSON paths the caller meant to
-// edit) marks new findings outside them as possible serializer drift.
+// edit) marks new findings outside them as possible serializer drift, or, for
+// a reference rule (L3), as a result of the edit.
 
 import type { V2MethodBody } from "../types/v2-wire";
 import { ruleInfo } from "./catalogue";
@@ -138,7 +139,9 @@ function finish(findings: RawFinding[], input: ValidateInput, layersRun: string[
     } else {
       if (input.strict) f.severity = "error";
       if (overlay.length > 0 && f.path && !overlay.some((p) => underPath(f.path, p))) {
-        f.message += " (outside the edited paths: possible serializer drift)";
+        // An L3 finding reports where a reference breaks, not where the edit was (dropping a
+        // step output breaks the method output that names it): the edit caused it, not drift.
+        f.message += ruleInfo(f.rule)?.layer === "L3" ? " (a result of this edit, elsewhere in the method)" : " (outside the edited paths: possible serializer drift)";
       }
     }
     (f.severity === "error" ? errors : warnings).push(f);
